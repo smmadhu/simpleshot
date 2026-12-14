@@ -181,6 +181,7 @@ struct CaptureToolbarView: View {
             } else if model.tool == .redact {
                 // The redact tool's menu selects blur/pixelate/solid.
             } else if model.tool == .select, model.selectedTextSize != nil {
+                ColorSwatches(model: model)
                 TextFontSizeButton(model: model)
                 toolbarDivider
             } else if model.tool.isDrawing {

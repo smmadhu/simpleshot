@@ -173,9 +173,13 @@ final class OverlayView: NSView {
         toolbarModel.$colorIndex
             .dropFirst()
             .sink { [weak self] _ in
-                guard let self, let box = self.textEditor else { return }
-                box.textColor = self.toolbarModel.color
-                self.window?.makeFirstResponder(box.textView)
+                guard let self else { return }
+                if let box = self.textEditor {
+                    box.textColor = self.toolbarModel.color
+                    self.window?.makeFirstResponder(box.textView)
+                } else {
+                    self.applyColorToSelection(self.toolbarModel.color)
+                }
             }
             .store(in: &cancellables)
 
@@ -577,10 +581,51 @@ final class OverlayView: NSView {
             return
         }
 
+        if let index = paletteIndex(for: annotation.color) {
+            toolbarModel.colorIndex = index
+        }
+
         guard toolbarModel.selectedTextSize != annotation.fontSize else { return }
         toolbarModel.selectedTextSize = annotation.fontSize
         toolbarModel.textFontSize = annotation.fontSize
         toolbarModel.onLayoutChange?()
+    }
+
+    private func paletteIndex(for color: NSColor) -> Int? {
+        guard let target = color.usingColorSpace(.sRGB) else { return nil }
+        return Palette.menuColors.firstIndex { item in
+            guard let candidate = item.color.usingColorSpace(.sRGB) else { return false }
+            return abs(candidate.redComponent - target.redComponent) < 0.01
+                && abs(candidate.greenComponent - target.greenComponent) < 0.01
+                && abs(candidate.blueComponent - target.blueComponent) < 0.01
+        }
+    }
+
+    private func applyColorToSelection(_ color: NSColor) {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }),
+              annotations[index].tool == .text else { return }
+
+        var annotation = annotations[index]
+        guard !annotation.color.isEqual(color) else { return }
+
+        annotation.color = color
+        let rect = annotation.textRect.width > 1
+            ? annotation.textRect
+            : CGRect(
+                origin: annotation.points.first ?? .zero,
+                size: CGSize(width: 220, height: 44)
+            )
+        annotation.textImage = TextImageRenderer.makeImage(
+            text: annotation.text ?? "",
+            fontSize: annotation.fontSize,
+            color: color,
+            size: rect.size,
+            padding: TextEditorBox.textPadding,
+            fontName: annotation.fontName
+        )
+        annotations[index] = annotation
+        needsDisplay = true
     }
 
     /// Re-renders the selected text annotation at a new font size.

@@ -423,6 +423,26 @@ enum SelfTest {
             imageData(smallImage) != nil && imageData(smallImage) != imageData(largeImage)
         )
 
+        // Different colors must actually change the rendered pixels.
+        let redImage = TextImageRenderer.makeImage(
+            text: "Fix this",
+            fontSize: 24,
+            color: .systemRed,
+            size: CGSize(width: 180, height: 44),
+            padding: TextEditorBox.textPadding
+        )
+        let blueImage = TextImageRenderer.makeImage(
+            text: "Fix this",
+            fontSize: 24,
+            color: .systemBlue,
+            size: CGSize(width: 180, height: 44),
+            padding: TextEditorBox.textPadding
+        )
+        check(
+            "color change renders different pixels",
+            imageData(redImage) != nil && imageData(redImage) != imageData(blueImage)
+        )
+
         // Unknown font falls back to the system font instead of failing.
         let fallback = TextImageRenderer.makeImage(
             text: "Fallback",
