@@ -24,7 +24,6 @@ final class CaptureToolbarModel: ObservableObject {
     @Published var selectionSize: CGSize = .zero
     @Published var strokeStyle: StrokeStyle = .solid
     @Published var redactionStyle: RedactionStyle = .blur
-    @Published var textRotationDegrees: CGFloat = 0
     @Published var textFontSize: CGFloat = 16
     @Published var sketchEnabled: Bool = false
 
@@ -80,11 +79,6 @@ final class CaptureToolbarModel: ObservableObject {
         let styles = RedactionStyle.allCases
         let index = styles.firstIndex(of: redactionStyle) ?? 0
         redactionStyle = styles[(index + 1) % styles.count]
-    }
-
-    func cycleTextRotation() {
-        let next = textRotationDegrees + 15
-        textRotationDegrees = next >= 360 ? 0 : next
     }
 
     func cycleTextFontSize() {
@@ -180,7 +174,6 @@ struct CaptureToolbarView: View {
             if model.tool == .text {
                 ColorSwatches(model: model)
                 TextFontSizeButton(model: model)
-                TextRotationButton(model: model)
                 SketchToggleButton(model: model)
                 toolbarDivider
             } else if model.tool == .redact {
@@ -369,36 +362,6 @@ private struct TextFontSizeButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("Text size: \(Int(model.textFontSize)) pt — click to cycle")
-    }
-}
-
-// MARK: - Text rotation
-
-private struct TextRotationButton: View {
-    @ObservedObject var model: CaptureToolbarModel
-    @State private var hovering = false
-
-    var body: some View {
-        Button {
-            model.cycleTextRotation()
-        } label: {
-            HStack(spacing: 2) {
-                Image(systemName: "rotate.right")
-                    .font(.system(size: 10.5, weight: .medium))
-                Text("\(Int(model.textRotationDegrees))°")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-            }
-            .foregroundStyle(.white.opacity(0.88))
-            .frame(width: 44, height: 26)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(hovering ? Color.white.opacity(0.1) : .clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("Text rotation: \(Int(model.textRotationDegrees))° — click for +15°")
     }
 }
 

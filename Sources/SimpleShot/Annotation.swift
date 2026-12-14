@@ -147,7 +147,6 @@ struct Annotation: Identifiable {
     var text: String? = nil
     var fontSize: CGFloat = 16
     var textRect: CGRect = .zero
-    var textRotation: CGFloat = 0
     var textImage: NSImage? = nil
     var redactionStyle: RedactionStyle = .blur
     var redactionImage: NSImage? = nil
@@ -291,18 +290,7 @@ enum AnnotationRenderer {
                     origin: annotation.points.first ?? .zero,
                     size: image.size
                 )
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-
-            NSGraphicsContext.saveGraphicsState()
-            if let context = NSGraphicsContext.current?.cgContext {
-                context.saveGState()
-                context.translateBy(x: center.x, y: center.y)
-                context.rotate(by: -annotation.textRotation)
-                context.translateBy(x: -center.x, y: -center.y)
-                drawImage(image, in: rect)
-                context.restoreGState()
-            }
-            NSGraphicsContext.restoreGraphicsState()
+            drawImage(image, in: rect)
             return
         }
 

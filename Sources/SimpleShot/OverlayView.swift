@@ -177,14 +177,6 @@ final class OverlayView: NSView {
             }
             .store(in: &cancellables)
 
-        toolbarModel.$textRotationDegrees
-            .dropFirst()
-            .sink { [weak self] _ in
-                guard let self, let box = self.textEditor else { return }
-                self.window?.makeFirstResponder(box.textView)
-            }
-            .store(in: &cancellables)
-
         toolbarModel.$textFontSize
             .dropFirst()
             .sink { [weak self] _ in
@@ -1107,7 +1099,6 @@ final class OverlayView: NSView {
         selectedAnnotationID = nil
 
         toolbarModel.textFontSize = annotation.fontSize
-        toolbarModel.textRotationDegrees = annotation.textRotation * 180 / .pi
         toolbarModel.sketchEnabled = annotation.fontName != nil
 
         let rect = annotation.textRect.width > 1
@@ -1155,7 +1146,6 @@ final class OverlayView: NSView {
         )
         let fontSize = box.fontSize
         let color = box.textColor
-        let rotation = toolbarModel.textRotationDegrees * .pi / 180
         let image = TextImageRenderer.makeImage(
             text: text,
             fontSize: fontSize,
@@ -1182,7 +1172,6 @@ final class OverlayView: NSView {
             text: text,
             fontSize: fontSize,
             textRect: localRect,
-            textRotation: rotation,
             textImage: image
         )
         newAnnotation.fontName = box.fontName
@@ -1455,19 +1444,7 @@ final class OverlayView: NSView {
         case .text:
             let rect = localBounds(of: annotation)
             guard rect.width > 0 else { return false }
-            var checkPoint = point
-            if annotation.textRotation != 0 {
-                let center = CGPoint(x: rect.midX, y: rect.midY)
-                let cosine = cos(annotation.textRotation)
-                let sine = sin(annotation.textRotation)
-                let dx = point.x - center.x
-                let dy = point.y - center.y
-                checkPoint = CGPoint(
-                    x: center.x + dx * cosine - dy * sine,
-                    y: center.y + dx * sine + dy * cosine
-                )
-            }
-            return rect.insetBy(dx: -4, dy: -4).contains(checkPoint)
+            return rect.insetBy(dx: -4, dy: -4).contains(point)
 
         case .redact:
             return localBounds(of: annotation).contains(point)
@@ -1907,7 +1884,6 @@ final class OverlayView: NSView {
                     text: "Fix this",
                     fontSize: 24,
                     textRect: textRect,
-                    textRotation: 0,
                     textImage: textImage,
                     fontName: fontName
                 )

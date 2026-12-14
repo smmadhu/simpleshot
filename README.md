@@ -23,7 +23,7 @@ selection, and your image on the clipboard.
 - **Text annotations:** pick the text tool, click inside the selection, and type.
   The editor is a transparent, single-line box by default; **Shift+Return** adds
   a line. Drag the dots on its sides to change width/height; use the toolbar
-  buttons for font size and 15° rotation steps.
+  button for font size.
 - **Edit annotations:** new annotations are selected automatically and switch to
   the Select tool. Drag anywhere inside a shape, text box, or redaction to move
   it; drag near an arrow/line/pen stroke. A selected arrow or line shows three
@@ -61,6 +61,21 @@ selection, and your image on the clipboard.
   pen marks, rendered by the app's own sketch renderer.
   Regenerate with `SimpleShot --style-sheet docs/arrow-symbol-samples.png`.
 - `docs/handwriting-samples.png` — handwriting font comparison.
+
+## Self-tests
+
+The app can render checks without touching the screen:
+
+```sh
+SimpleShot --selftest-text /tmp/text-test.png     # text rendering
+SimpleShot --selftest-export /tmp/export.png      # shapes and annotations
+SimpleShot --selftest-sketch /tmp/sketch.png      # sketch style
+SimpleShot --style-sheet /tmp/styles.png          # reference sheet
+```
+
+Each exits non-zero on failure. The text check covers single-line, multiline,
+wrapping, 12–34 pt sizes, bundled handwriting fonts, unknown-font fallback,
+empty input, and transparent backgrounds.
 
 ## Requirements
 
@@ -113,8 +128,8 @@ Screenshot / Video bar.
    - The width pill cycles thin/medium/thick.
    - **Text** (`T`): click inside the selection and type. The box starts
      single-line; **Shift+Return** adds a line. Drag the dots at the middle of
-     each side to change width/height. Use the toolbar buttons for font size and
-     rotation. **Return** commits; **Esc** cancels.
+     each side to change width/height. Use the toolbar button to change the
+     font size. **Return** commits; **Esc** cancels.
    - **Redact** (`B`): choose blur, pixelate, or solid from its menu, then drag
      a rectangle over the sensitive area.
    - **Select** (`V`): drag an annotation to move it. Shapes, text, and

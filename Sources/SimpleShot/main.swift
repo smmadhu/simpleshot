@@ -71,7 +71,6 @@ enum SelfTest {
                     text: "Wrapped text annotation example",
                     fontSize: 16,
                     textRect: CGRect(x: 300, y: 200, width: 180, height: 70),
-                    textRotation: .pi / 12,
                     textImage: rotatedText
                 )
             )
@@ -204,7 +203,6 @@ enum SelfTest {
                     text: "Fix this",
                     fontSize: 28,
                     textRect: CGRect(x: 330, y: 224, width: 180, height: 54),
-                    textRotation: 0,
                     textImage: textImage,
                     fontName: "Patrick Hand"
                 )
@@ -238,6 +236,201 @@ enum SelfTest {
             exit(3)
         }
     }
+    static func runText(path: String) {
+        let size = CGSize(width: 1000, height: 700)
+        let scale: CGFloat = 2
+        guard let screen = DemoImage.desktop(size: size, scale: scale) else { exit(1) }
+        let selection = CGRect(x: 60, y: 50, width: 880, height: 600)
+
+        var annotations: [Annotation] = []
+        var failures: [String] = []
+        var passes = 0
+
+        func check(_ name: String, _ condition: Bool, _ detail: String = "") {
+            if condition {
+                passes += 1
+                print("PASS  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+            } else {
+                failures.append(name)
+                print("FAIL  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+            }
+        }
+
+        func addText(
+            _ text: String,
+            fontSize: CGFloat,
+            color: NSColor,
+            rect: CGRect,
+            fontName: String? = nil,
+            name: String
+        ) {
+            guard let image = TextImageRenderer.makeImage(
+                text: text,
+                fontSize: fontSize,
+                color: color,
+                size: rect.size,
+                padding: TextEditorBox.textPadding,
+                fontName: fontName
+            ) else {
+                check(name, false, "renderer returned nil")
+                return
+            }
+
+            annotations.append(
+                Annotation(
+                    tool: .text,
+                    points: [
+                        CGPoint(
+                            x: rect.minX + TextEditorBox.textPadding.width,
+                            y: rect.minY + TextEditorBox.textPadding.height
+                        )
+                    ],
+                    color: color,
+                    lineWidth: 1,
+                    text: text,
+                    fontSize: fontSize,
+                    textRect: rect,
+                    textImage: image,
+                    fontName: fontName
+                )
+            )
+
+            let transparent = isTransparentCorner(image)
+            check(
+                name,
+                transparent && image.size == rect.size,
+                "\(Int(rect.width))×\(Int(rect.height)), transparent=\(transparent)"
+            )
+        }
+
+        let red = NSColor(srgbRed: 0.90, green: 0.26, blue: 0.24, alpha: 1)
+        let blue = NSColor(srgbRed: 0.18, green: 0.44, blue: 0.96, alpha: 1)
+        let green = NSColor(srgbRed: 0.16, green: 0.64, blue: 0.38, alpha: 1)
+        let orange = NSColor(srgbRed: 0.96, green: 0.47, blue: 0.08, alpha: 1)
+        let ink = NSColor(srgbRed: 0.94, green: 0.95, blue: 0.97, alpha: 1)
+
+        addText(
+            "Single line 16 pt",
+            fontSize: 16,
+            color: blue,
+            rect: CGRect(x: 40, y: 30, width: 240, height: 44),
+            name: "single line, system font"
+        )
+
+        addText(
+            "Two lines\nwith Shift+Return",
+            fontSize: 16,
+            color: ink,
+            rect: CGRect(x: 40, y: 100, width: 240, height: 84),
+            name: "multiline, newline"
+        )
+
+        addText(
+            "This annotation wraps inside its box when the text gets long enough to need another line.",
+            fontSize: 15,
+            color: ink,
+            rect: CGRect(x: 40, y: 210, width: 260, height: 120),
+            name: "long text wrapping"
+        )
+
+        addText(
+            "Fix this",
+            fontSize: 28,
+            color: red,
+            rect: CGRect(x: 360, y: 26, width: 220, height: 58),
+            fontName: "Patrick Hand",
+            name: "handwriting Patrick Hand"
+        )
+
+        addText(
+            "12 pt smallest",
+            fontSize: 12,
+            color: green,
+            rect: CGRect(x: 360, y: 118, width: 220, height: 40),
+            name: "small size 12 pt"
+        )
+
+        addText(
+            "Large 34 pt",
+            fontSize: 34,
+            color: orange,
+            rect: CGRect(x: 360, y: 196, width: 280, height: 72),
+            name: "large size 34 pt"
+        )
+
+        addText(
+            "Readability over contrast",
+            fontSize: 18,
+            color: ink,
+            rect: CGRect(x: 40, y: 360, width: 300, height: 56),
+            name: "text over striped background"
+        )
+
+        addText(
+            "Handlee sample",
+            fontSize: 20,
+            color: blue,
+            rect: CGRect(x: 360, y: 330, width: 240, height: 52),
+            fontName: "Handlee",
+            name: "handwriting Handlee"
+        )
+
+        // Empty input must not produce an image.
+        let empty = TextImageRenderer.makeImage(
+            text: "",
+            fontSize: 16,
+            color: .white,
+            size: CGSize(width: 120, height: 40),
+            padding: TextEditorBox.textPadding
+        )
+        check("empty text rejected", empty == nil)
+
+        // Unknown font falls back to the system font instead of failing.
+        let fallback = TextImageRenderer.makeImage(
+            text: "Fallback",
+            fontSize: 16,
+            color: .white,
+            size: CGSize(width: 140, height: 40),
+            padding: TextEditorBox.textPadding,
+            fontName: "No Such Font"
+        )
+        check("unknown font falls back", fallback != nil)
+
+        guard let rendered = ImageExporter.render(
+            captured: screen,
+            scale: scale,
+            selection: selection,
+            annotations: annotations
+        ), let data = ImageExporter.pngData(from: rendered) else {
+            print("FAIL  export")
+            exit(2)
+        }
+        check("export rendered", true, "\(Int(rendered.size.width))×\(Int(rendered.size.height))")
+
+        do {
+            try data.write(to: URL(fileURLWithPath: path))
+        } catch {
+            print("FAIL  write: \(error)")
+            exit(3)
+        }
+
+        print("")
+        print("TEXT TESTS: \(passes) passed, \(failures.count) failed")
+        if !failures.isEmpty {
+            print("Failed: \(failures.joined(separator: ", "))")
+            exit(4)
+        }
+        exit(0)
+    }
+
+    private static func isTransparentCorner(_ image: NSImage) -> Bool {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return false
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let color = rep.colorAt(x: 0, y: 0) else { return false }
+        return color.alphaComponent < 0.01
+    }
 }
 
 // MARK: - Entry point
@@ -248,6 +441,12 @@ if let exportIndex = CommandLine.arguments.firstIndex(of: "--selftest-export"),
    CommandLine.arguments.indices.contains(exportIndex + 1) {
     _ = NSApplication.shared
     SelfTest.run(path: CommandLine.arguments[exportIndex + 1])
+}
+
+if let textIndex = CommandLine.arguments.firstIndex(of: "--selftest-text"),
+   CommandLine.arguments.indices.contains(textIndex + 1) {
+    _ = NSApplication.shared
+    SelfTest.runText(path: CommandLine.arguments[textIndex + 1])
 }
 
 if let sheetIndex = CommandLine.arguments.firstIndex(of: "--style-sheet"),
