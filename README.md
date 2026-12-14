@@ -59,8 +59,6 @@ selection, and your image on the clipboard.
   pen marks, rendered by the app's own sketch renderer.
   Regenerate with `SimpleShot --style-sheet docs/arrow-symbol-samples.png`.
 - `docs/handwriting-samples.png` — handwriting font comparison.
-- `docs/sketch-style-reference.png`, `docs/arrow-styles.png`,
-  `docs/arrowhead-reference.png` — earlier style explorations.
 
 ## Requirements
 
@@ -181,7 +179,6 @@ Sources/SimpleShot/
 Resources/Info.plist         App bundle metadata (LSUIElement)
 scripts/build.sh             Build + assemble + ad-hoc sign the .app
 scripts/make_icon.swift      Programmatic app icon generator
-scripts/uitest.swift         Development-only UI automation helper
 ```
 
 ## Notes and limitations

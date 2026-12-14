@@ -2,3 +2,5 @@
 build/
 .DS_Store
 Resources/AppIcon.icns
+# local-only scratch, references, and test tools
+local/
