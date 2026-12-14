@@ -646,6 +646,12 @@ final class OverlayView: NSView {
                 beginEditingExistingText(hitAnnotation, in: selection)
                 return
             }
+            if let hitAnnotation {
+                // Keep the shape selected instead of copying and closing on
+                // an accidental double click.
+                selectedAnnotationID = hitAnnotation.id
+                return
+            }
             if selection.contains(point) {
                 confirm()
                 return
@@ -820,6 +826,7 @@ final class OverlayView: NSView {
 
         case .drawing:
             let draftTool = draftAnnotation?.tool
+            let draftStart = draftAnnotation?.points.first
             let countBefore = annotations.count
             if let draft = draftAnnotation {
                 if draft.tool == .redact, let selection {
@@ -861,6 +868,20 @@ final class OverlayView: NSView {
                [CaptureTool.arrow, .line, .rectangle, .ellipse, .redact].contains(draftTool),
                let last = annotations.last {
                 selectedAnnotationID = last.id
+                toolbarModel.tool = .select
+            } else if annotations.count == countBefore,
+                      let draftStart,
+                      let selection,
+                      let hit = annotation(
+                        at: CGPoint(
+                            x: selection.minX + draftStart.x,
+                            y: selection.minY + draftStart.y
+                        ),
+                        in: selection
+                      ) {
+                // Clicked an existing annotation without dragging: select it
+                // so it can be moved or edited, whichever tool was active.
+                selectedAnnotationID = hit.id
                 toolbarModel.tool = .select
             }
             updateSizeModel()

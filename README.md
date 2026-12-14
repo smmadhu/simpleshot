@@ -28,8 +28,10 @@ selection, and your image on the clipboard.
   the Select tool. Drag anywhere inside a shape, text box, or redaction to move
   it; drag near an arrow/line/pen stroke. A selected arrow or line shows three
   handles: the two end dots change length/direction, and the center dot bends
-  the arrow into a curve. Drag the body to move it. Double-click a text
-  annotation to edit it; press Delete to remove the selected annotation.
+  the arrow into a curve. Drag the body to move it. Clicking an existing
+  annotation selects it even while a drawing tool is active; drag instead of
+  clicking to draw a new one. Double-click a text annotation to edit it; press
+  Delete to remove the selected annotation.
 - **Redaction:** drag a rectangle with the redaction tool; choose blur,
   pixelate, or solid black. Redactions cover earlier annotations too.
 - **Optional sketch mode:** rough hand-drawn strokes, open arrowheads, light
