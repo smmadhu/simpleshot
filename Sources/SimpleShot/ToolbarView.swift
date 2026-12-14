@@ -25,6 +25,8 @@ final class CaptureToolbarModel: ObservableObject {
     @Published var strokeStyle: StrokeStyle = .solid
     @Published var redactionStyle: RedactionStyle = .blur
     @Published var textFontSize: CGFloat = 16
+    /// Font size of the selected text annotation, if one is selected.
+    @Published var selectedTextSize: CGFloat? = nil
     @Published var sketchEnabled: Bool = false
 
     var onAction: ((ToolbarAction) -> Void)?
@@ -178,6 +180,9 @@ struct CaptureToolbarView: View {
                 toolbarDivider
             } else if model.tool == .redact {
                 // The redact tool's menu selects blur/pixelate/solid.
+            } else if model.tool == .select, model.selectedTextSize != nil {
+                TextFontSizeButton(model: model)
+                toolbarDivider
             } else if model.tool.isDrawing {
                 ColorSwatches(model: model)
                 WidthCycleButton(model: model)

@@ -106,7 +106,9 @@ final class OverlayView: NSView {
     private var textEditOriginal: Annotation?
     private var isEditingText = false
 
-    private var selectedAnnotationID: UUID?
+    private var selectedAnnotationID: UUID? {
+        didSet { syncSelectedText() }
+    }
 
     private let gap: CGFloat = 10
     private let margin: CGFloat = 10
@@ -179,10 +181,14 @@ final class OverlayView: NSView {
 
         toolbarModel.$textFontSize
             .dropFirst()
-            .sink { [weak self] _ in
-                guard let self, let box = self.textEditor else { return }
-                box.setFontSize(self.toolbarModel.textFontSize)
-                self.window?.makeFirstResponder(box.textView)
+            .sink { [weak self] size in
+                guard let self else { return }
+                if let box = self.textEditor {
+                    box.setFontSize(size)
+                    self.window?.makeFirstResponder(box.textView)
+                } else {
+                    self.applyTextSizeToSelection(size)
+                }
             }
             .store(in: &cancellables)
 
@@ -557,6 +563,73 @@ final class OverlayView: NSView {
             host.layoutSubtreeIfNeeded()
             self.positionToolbar()
         }
+    }
+
+    /// Shows or hides the font-size control for a selected text annotation.
+    private func syncSelectedText() {
+        guard let id = selectedAnnotationID,
+              let annotation = annotations.first(where: { $0.id == id }),
+              annotation.tool == .text else {
+            if toolbarModel.selectedTextSize != nil {
+                toolbarModel.selectedTextSize = nil
+                toolbarModel.onLayoutChange?()
+            }
+            return
+        }
+
+        guard toolbarModel.selectedTextSize != annotation.fontSize else { return }
+        toolbarModel.selectedTextSize = annotation.fontSize
+        toolbarModel.textFontSize = annotation.fontSize
+        toolbarModel.onLayoutChange?()
+    }
+
+    /// Re-renders the selected text annotation at a new font size.
+    private func applyTextSizeToSelection(_ size: CGFloat) {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }),
+              annotations[index].tool == .text else { return }
+
+        var annotation = annotations[index]
+        guard abs(annotation.fontSize - size) > 0.01 else { return }
+
+        annotation.fontSize = size
+        let padding = TextEditorBox.textPadding
+        var rect = annotation.textRect.width > 1
+            ? annotation.textRect
+            : CGRect(
+                origin: annotation.points.first ?? .zero,
+                size: CGSize(width: 220, height: 44)
+            )
+
+        let font = annotation.fontName.flatMap { NSFont(name: $0, size: size) }
+            ?? NSFont.systemFont(ofSize: size, weight: .medium)
+        let text = annotation.text ?? ""
+        let bounding = (text as NSString).boundingRect(
+            with: NSSize(
+                width: max(1, rect.width - padding.width * 2),
+                height: .greatestFiniteMagnitude
+            ),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        rect.size.height = max(
+            rect.height,
+            ceil(bounding.height) + padding.height * 2 + 2
+        )
+        annotation.textRect = rect
+
+        annotation.textImage = TextImageRenderer.makeImage(
+            text: text,
+            fontSize: size,
+            color: annotation.color,
+            size: rect.size,
+            padding: padding,
+            fontName: annotation.fontName
+        )
+
+        annotations[index] = annotation
+        toolbarModel.selectedTextSize = size
+        needsDisplay = true
     }
 
     private func debugLog(_ message: @autoclosure () -> String) {

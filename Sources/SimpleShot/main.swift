@@ -385,6 +385,44 @@ enum SelfTest {
         )
         check("empty text rejected", empty == nil)
 
+        // Changing the editor's font size updates the view and its layout.
+        let box = TextEditorBox(textColor: .white, fontSize: 16)
+        box.textView.string = "Fix this"
+        box.setFontSize(32)
+        check(
+            "editor font size updates",
+            abs(box.fontSize - 32) < 0.01
+                && abs((box.textView.font?.pointSize ?? 0) - 32) < 0.01,
+            "32 pt"
+        )
+        box.setFontSize(14)
+        check(
+            "editor font size shrinks again",
+            abs(box.fontSize - 14) < 0.01
+                && abs((box.textView.font?.pointSize ?? 0) - 14) < 0.01,
+            "14 pt"
+        )
+
+        // Different sizes must actually change the rendered pixels.
+        let smallImage = TextImageRenderer.makeImage(
+            text: "Fix this",
+            fontSize: 14,
+            color: .white,
+            size: CGSize(width: 180, height: 44),
+            padding: TextEditorBox.textPadding
+        )
+        let largeImage = TextImageRenderer.makeImage(
+            text: "Fix this",
+            fontSize: 32,
+            color: .white,
+            size: CGSize(width: 180, height: 44),
+            padding: TextEditorBox.textPadding
+        )
+        check(
+            "size change renders different pixels",
+            imageData(smallImage) != nil && imageData(smallImage) != imageData(largeImage)
+        )
+
         // Unknown font falls back to the system font instead of failing.
         let fallback = TextImageRenderer.makeImage(
             text: "Fallback",
@@ -467,6 +505,14 @@ enum SelfTest {
 
         NSGraphicsContext.restoreGraphicsState()
         return rep.cgImage
+    }
+
+    private static func imageData(_ image: NSImage?) -> Data? {
+        guard let image,
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return nil
+        }
+        return cg.dataProvider?.data as Data?
     }
 
     private static func isTransparentCorner(_ image: NSImage) -> Bool {
