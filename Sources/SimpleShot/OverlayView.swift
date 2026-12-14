@@ -1794,6 +1794,8 @@ final class OverlayView: NSView {
         )
 
         let local = CGRect(origin: .zero, size: selection!.size)
+        let sketch = SettingsStore.shared.sketchEnabled
+        let roughness = SketchRoughness.named(SettingsStore.shared.sketchRoughness)
         annotations = [
             Annotation(
                 tool: .rectangle,
@@ -1802,7 +1804,10 @@ final class OverlayView: NSView {
                     CGPoint(x: local.width * 0.55, y: local.height * 0.5)
                 ],
                 color: Palette.colors[0],
-                lineWidth: Palette.lineWidths[1]
+                lineWidth: Palette.lineWidths[1],
+                sketch: sketch,
+                sketchRoughness: roughness,
+                sketchSeed: 0xD3A0
             ),
             Annotation(
                 tool: .arrow,
@@ -1811,7 +1816,10 @@ final class OverlayView: NSView {
                     CGPoint(x: local.width * 0.78, y: local.height * 0.58)
                 ],
                 color: Palette.colors[4],
-                lineWidth: Palette.lineWidths[1]
+                lineWidth: Palette.lineWidths[1],
+                sketch: sketch,
+                sketchRoughness: roughness,
+                sketchSeed: 0xA44E
             ),
             Annotation(
                 tool: .ellipse,
@@ -1853,20 +1861,42 @@ final class OverlayView: NSView {
             )
         }
 
-        annotations.append(
-            Annotation(
-                tool: .text,
-                points: [CGPoint(x: 36, y: 28)],
-                color: Palette.colors[2],
-                lineWidth: 1,
-                text: "Text annotation",
-                fontSize: 16
+        let fontName = SketchFont.named(SettingsStore.shared.sketchFontName).fontName
+        let textSize = CGSize(width: 190, height: 52)
+        let textRect = CGRect(x: 34, y: 26, width: textSize.width, height: textSize.height)
+        if let textImage = TextImageRenderer.makeImage(
+            text: "Fix this",
+            fontSize: 24,
+            color: Palette.colors[0],
+            size: textSize,
+            padding: TextEditorBox.textPadding,
+            fontName: fontName
+        ) {
+            annotations.append(
+                Annotation(
+                    tool: .text,
+                    points: [
+                        CGPoint(
+                            x: textRect.minX + TextEditorBox.textPadding.width,
+                            y: textRect.minY + TextEditorBox.textPadding.height
+                        )
+                    ],
+                    color: Palette.colors[0],
+                    lineWidth: 1,
+                    text: "Fix this",
+                    fontSize: 24,
+                    textRect: textRect,
+                    textRotation: 0,
+                    textImage: textImage,
+                    fontName: fontName
+                )
             )
-        )
+        }
 
         updateSizeModel()
         toolbarModel.tool = .arrow
         toolbarModel.colorIndex = 4
+        cursorHint?.isHidden = true
         showToolbarIfNeeded()
         needsDisplay = true
     }
