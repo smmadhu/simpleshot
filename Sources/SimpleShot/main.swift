@@ -239,8 +239,8 @@ enum SelfTest {
     static func runText(path: String) {
         let size = CGSize(width: 1000, height: 700)
         let scale: CGFloat = 2
-        guard let screen = DemoImage.desktop(size: size, scale: scale) else { exit(1) }
-        let selection = CGRect(x: 60, y: 50, width: 880, height: 600)
+        guard let screen = textTestBackground(size: size, scale: scale) else { exit(1) }
+        let selection = CGRect(x: 40, y: 30, width: 920, height: 620)
 
         var annotations: [Annotation] = []
         var failures: [String] = []
@@ -313,7 +313,7 @@ enum SelfTest {
             "Single line 16 pt",
             fontSize: 16,
             color: blue,
-            rect: CGRect(x: 40, y: 30, width: 240, height: 44),
+            rect: CGRect(x: 20, y: 20, width: 240, height: 44),
             name: "single line, system font"
         )
 
@@ -321,7 +321,7 @@ enum SelfTest {
             "Two lines\nwith Shift+Return",
             fontSize: 16,
             color: ink,
-            rect: CGRect(x: 40, y: 100, width: 240, height: 84),
+            rect: CGRect(x: 20, y: 96, width: 240, height: 84),
             name: "multiline, newline"
         )
 
@@ -329,7 +329,7 @@ enum SelfTest {
             "This annotation wraps inside its box when the text gets long enough to need another line.",
             fontSize: 15,
             color: ink,
-            rect: CGRect(x: 40, y: 210, width: 260, height: 120),
+            rect: CGRect(x: 20, y: 196, width: 260, height: 120),
             name: "long text wrapping"
         )
 
@@ -337,7 +337,7 @@ enum SelfTest {
             "Fix this",
             fontSize: 28,
             color: red,
-            rect: CGRect(x: 360, y: 26, width: 220, height: 58),
+            rect: CGRect(x: 470, y: 16, width: 220, height: 58),
             fontName: "Patrick Hand",
             name: "handwriting Patrick Hand"
         )
@@ -346,7 +346,7 @@ enum SelfTest {
             "12 pt smallest",
             fontSize: 12,
             color: green,
-            rect: CGRect(x: 360, y: 118, width: 220, height: 40),
+            rect: CGRect(x: 470, y: 96, width: 220, height: 40),
             name: "small size 12 pt"
         )
 
@@ -354,7 +354,7 @@ enum SelfTest {
             "Large 34 pt",
             fontSize: 34,
             color: orange,
-            rect: CGRect(x: 360, y: 196, width: 280, height: 72),
+            rect: CGRect(x: 470, y: 156, width: 280, height: 72),
             name: "large size 34 pt"
         )
 
@@ -362,7 +362,7 @@ enum SelfTest {
             "Readability over contrast",
             fontSize: 18,
             color: ink,
-            rect: CGRect(x: 40, y: 360, width: 300, height: 56),
+            rect: CGRect(x: 40, y: 350, width: 300, height: 56),
             name: "text over striped background"
         )
 
@@ -370,7 +370,7 @@ enum SelfTest {
             "Handlee sample",
             fontSize: 20,
             color: blue,
-            rect: CGRect(x: 360, y: 330, width: 240, height: 52),
+            rect: CGRect(x: 40, y: 470, width: 240, height: 52),
             fontName: "Handlee",
             name: "handwriting Handlee"
         )
@@ -421,6 +421,52 @@ enum SelfTest {
             exit(4)
         }
         exit(0)
+    }
+
+    private static func textTestBackground(size: CGSize, scale: CGFloat) -> CGImage? {
+        let width = Int(size.width * scale)
+        let height = Int(size.height * scale)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = size
+
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+
+        let canvas = NSRect(origin: .zero, size: size)
+        NSGradient(colors: [
+            NSColor(srgbRed: 0.05, green: 0.07, blue: 0.12, alpha: 1),
+            NSColor(srgbRed: 0.09, green: 0.12, blue: 0.20, alpha: 1)
+        ])?.draw(in: canvas, angle: -70)
+
+        let bars: [(NSRect, NSColor)] = [
+            (
+                NSRect(x: 40, y: 240, width: 920, height: 100),
+                NSColor(srgbRed: 0.16, green: 0.29, blue: 0.55, alpha: 1)
+            ),
+            (
+                NSRect(x: 40, y: 120, width: 920, height: 100),
+                NSColor(srgbRed: 0.33, green: 0.21, blue: 0.33, alpha: 1)
+            )
+        ]
+        for (rect, color) in bars {
+            color.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+        }
+
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
     }
 
     private static func isTransparentCorner(_ image: NSImage) -> Bool {
