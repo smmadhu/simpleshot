@@ -79,9 +79,12 @@ generates the app icon on first build.
 
 macOS requires explicit permission to read the screen:
 
+On first launch SimpleShot asks for Screen Recording itself. That request is
+what adds it to the list — macOS does not list apps that never asked.
+
 1. Press the shortcut or choose **Take Screenshot** from the menu-bar icon.
-2. If prompted, open **System Settings → Privacy & Security → Screen Recording**
-   and enable **SimpleShot**.
+2. If prompted, open **System Settings → Privacy & Security → Screen & System
+   Audio Recording** and enable **SimpleShot**.
 3. Choose **Quit & Reopen** (or quit and open the app again).
 
 The menu-bar menu also has **Enable Screen Recording…** when access is missing.
@@ -91,6 +94,11 @@ The menu-bar menu also has **Enable Screen Recording…** when access is missing
 > once more, or sign with a stable Developer ID certificate for distribution.
 
 ## Usage
+
+SimpleShot has no Dock icon or main window. After launching, it lives in the
+menu bar (camera icon — on notched Macs it can be hidden by the notch). Press
+the shortcut, or open the app again while it is running, to show the
+Screenshot / Video bar.
 
 1. Press `⌥⇧S` (or your shortcut).
 2. Choose **Screenshot** or **Video**.

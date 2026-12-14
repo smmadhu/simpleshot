@@ -26,6 +26,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         refreshStatusButton()
 
+        // Register with TCC and show the system prompt on first launch.
+        // Without an explicit request the app never appears in
+        // Privacy & Security → Screen & System Audio Recording.
+        if !ScreenPermission.isGranted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                ScreenPermission.request()
+            }
+        }
+
+        // The app has no Dock icon or main window. Show the mode bar once on
+        // first launch so it is obvious that it started.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "didShowFirstLaunchHint"),
+           !CommandLine.arguments.contains("--demo-overlay") {
+            defaults.set(true, forKey: "didShowFirstLaunchHint")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                self.coordinator.showModeBar()
+            }
+        }
+
         if CommandLine.arguments.contains("--demo-overlay") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 self.coordinator.showDemoOverlay()
@@ -64,6 +84,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Setup
+
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        // The app has no Dock icon or main window, so opening it again while
+        // it is already running otherwise does nothing visible.
+        if !flag {
+            coordinator.showModeBar()
+        }
+        return true
+    }
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
