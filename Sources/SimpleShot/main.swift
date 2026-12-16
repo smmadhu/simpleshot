@@ -443,6 +443,28 @@ enum SelfTest {
             imageData(redImage) != nil && imageData(redImage) != imageData(blueImage)
         )
 
+        // Save location defaults and naming.
+        let saveFolder = SaveLocation.defaultFolder
+        check(
+            "default save folder is Desktop",
+            saveFolder.hasSuffix("/Desktop"),
+            saveFolder
+        )
+        let imageURL = SaveLocation.imageURL(
+            in: saveFolder,
+            date: Date(timeIntervalSince1970: 0)
+        )
+        check(
+            "image save filename",
+            imageURL.lastPathComponent.hasPrefix("SimpleShot "),
+            imageURL.lastPathComponent
+        )
+        check(
+            "image saves next to folder",
+            imageURL.deletingLastPathComponent().path == saveFolder
+                && imageURL.pathExtension == "png"
+        )
+
         // Unknown font falls back to the system font instead of failing.
         let fallback = TextImageRenderer.makeImage(
             text: "Fallback",
@@ -464,6 +486,34 @@ enum SelfTest {
             exit(2)
         }
         check("export rendered", true, "\(Int(rendered.size.width))×\(Int(rendered.size.height))")
+
+        // Writing a saved image creates the folder and avoids overwrites.
+        let tempFolder = NSTemporaryDirectory() + "simpleshot-save-test"
+        try? FileManager.default.removeItem(atPath: tempFolder)
+        let firstURL = SaveLocation.imageURL(
+            in: tempFolder,
+            date: Date(timeIntervalSince1970: 0)
+        )
+        do {
+            try FileManager.default.createDirectory(
+                atPath: tempFolder,
+                withIntermediateDirectories: true
+            )
+            try data.write(to: firstURL)
+            let secondURL = SaveLocation.imageURL(
+                in: tempFolder,
+                date: Date(timeIntervalSince1970: 0)
+            )
+            check(
+                "saved image writes and avoids overwrite",
+                FileManager.default.fileExists(atPath: firstURL.path)
+                    && secondURL.lastPathComponent.hasSuffix(" 2.png"),
+                secondURL.lastPathComponent
+            )
+            try? FileManager.default.removeItem(atPath: tempFolder)
+        } catch {
+            check("saved image writes and avoids overwrite", false, "\(error)")
+        }
 
         do {
             try data.write(to: URL(fileURLWithPath: path))

@@ -6,6 +6,7 @@ import SwiftUI
 
 enum OverlayResult {
     case screenshot(NSImage)
+    case savedImage(URL)
     case video(rect: CGRect, screen: NSScreen, scale: CGFloat)
     case cancel
 }
@@ -1722,6 +1723,37 @@ final class OverlayView: NSView {
         }
     }
 
+    private func saveImage() {
+        guard mode == .screenshot,
+              let selection,
+              selection.width > 1,
+              selection.height > 1,
+              let image = ImageExporter.render(
+                  captured: captured,
+                  scale: scale,
+                  selection: selection,
+                  annotations: annotations
+              ),
+              let data = ImageExporter.pngData(from: image) else {
+            NSSound.beep()
+            return
+        }
+
+        let folder = SettingsStore.shared.saveFolder
+        let url = SaveLocation.imageURL(in: folder)
+        do {
+            try FileManager.default.createDirectory(
+                atPath: folder,
+                withIntermediateDirectories: true
+            )
+            try data.write(to: url)
+        } catch {
+            NSSound.beep()
+            return
+        }
+        finish(.savedImage(url))
+    }
+
     private func finish(_ result: OverlayResult) {
         guard !hasFinished else { return }
         hasFinished = true
@@ -1832,6 +1864,9 @@ final class OverlayView: NSView {
             return true
         case 8 where event.modifierFlags.contains(.command): // cmd-c
             confirm()
+            return true
+        case 1 where event.modifierFlags.contains(.command): // cmd-s
+            saveImage()
             return true
         case 6 where event.modifierFlags.contains(.command): // cmd-z
             guard !annotations.isEmpty else { return true }

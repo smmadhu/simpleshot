@@ -97,7 +97,7 @@ final class CaptureCoordinator {
                 ToastController.shared.show(
                     icon: "video.fill",
                     tint: Color(red: 1, green: 0.27, blue: 0.23),
-                    message: "Recording saved to Movies",
+                    message: "Recording saved to \(SaveLocation.folderName(of: url))",
                     on: screen,
                     actionTitle: "Show"
                 ) {
@@ -152,6 +152,18 @@ final class CaptureCoordinator {
         overlay = nil
 
         switch result {
+        case .savedImage(let url):
+            restorePreviousApp()
+            ToastController.shared.show(
+                icon: "photo.fill",
+                tint: Color(red: 0.16, green: 0.42, blue: 0.95),
+                message: "Image saved to \(SaveLocation.folderName(of: url))",
+                on: screenUnderMouse(),
+                actionTitle: "Show"
+            ) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+
         case .screenshot(let image):
             ImageExporter.copyToPasteboard(image)
             if settings.copySound {
@@ -182,7 +194,7 @@ final class CaptureCoordinator {
             let recorder: VideoRecorder
             do {
                 recorder = try VideoRecorder(
-                    folder: settings.videoFolder,
+                    folder: settings.saveFolder,
                     screen: screen,
                     rect: rect,
                     scale: scale,

@@ -49,8 +49,10 @@ struct SettingsView: View {
                     Text("60 fps").tag(60)
                 }
                 Toggle("Include the mouse cursor", isOn: $store.videoCursor)
+            }
 
-                LabeledContent("Save to") {
+            Section("Saving") {
+                LabeledContent("Save videos and images to") {
                     HStack(spacing: 8) {
                         Text(displayPath)
                             .foregroundStyle(.secondary)
@@ -62,6 +64,9 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Text("Recordings and images saved with ⌘S go here. Defaults to Desktop.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -74,10 +79,10 @@ struct SettingsView: View {
 
     private var displayPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if store.videoFolder.hasPrefix(home) {
-            return "~" + store.videoFolder.dropFirst(home.count)
+        if store.saveFolder.hasPrefix(home) {
+            return "~" + store.saveFolder.dropFirst(home.count)
         }
-        return store.videoFolder
+        return store.saveFolder
     }
 
     private func chooseFolder() {
@@ -86,11 +91,11 @@ struct SettingsView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.directoryURL = URL(fileURLWithPath: store.videoFolder, isDirectory: true)
+        panel.directoryURL = URL(fileURLWithPath: store.saveFolder, isDirectory: true)
         panel.prompt = "Choose"
 
         if panel.runModal() == .OK, let url = panel.url {
-            store.videoFolder = url.path
+            store.saveFolder = url.path
         }
     }
 }

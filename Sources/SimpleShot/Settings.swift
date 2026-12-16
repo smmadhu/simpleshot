@@ -144,7 +144,8 @@ final class SettingsStore: ObservableObject {
         static let includeCursor = "includeCursor"
         static let videoCursor = "videoCursor"
         static let videoFPS = "videoFPS"
-        static let videoFolder = "videoFolder"
+        static let saveFolder = "saveFolder"
+        static let legacyVideoFolder = "videoFolder"
         static let sketchEnabled = "sketchEnabled"
         static let sketchFontName = "sketchFontName"
         static let sketchRoughness = "sketchRoughness"
@@ -165,8 +166,8 @@ final class SettingsStore: ObservableObject {
     @Published var videoFPS: Int {
         didSet { defaults.set(videoFPS, forKey: Keys.videoFPS) }
     }
-    @Published var videoFolder: String {
-        didSet { defaults.set(videoFolder, forKey: Keys.videoFolder) }
+    @Published var saveFolder: String {
+        didSet { defaults.set(saveFolder, forKey: Keys.saveFolder) }
     }
     @Published var sketchEnabled: Bool {
         didSet { defaults.set(sketchEnabled, forKey: Keys.sketchEnabled) }
@@ -195,9 +196,15 @@ final class SettingsStore: ObservableObject {
         includeCursor = defaults.object(forKey: Keys.includeCursor) as? Bool ?? false
         videoCursor = defaults.object(forKey: Keys.videoCursor) as? Bool ?? true
         videoFPS = defaults.object(forKey: Keys.videoFPS) as? Int ?? 30
-        videoFolder = defaults.string(forKey: Keys.videoFolder)
-            ?? FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("SimpleShot", isDirectory: true).path
+        if let stored = defaults.string(forKey: Keys.saveFolder) {
+            saveFolder = stored
+        } else if let legacy = defaults.string(forKey: Keys.legacyVideoFolder),
+                  !legacy.isEmpty,
+                  legacy != SaveLocation.legacyMovieFolder {
+            saveFolder = legacy
+        } else {
+            saveFolder = SaveLocation.defaultFolder
+        }
         sketchEnabled = defaults.object(forKey: Keys.sketchEnabled) as? Bool ?? false
         sketchFontName = defaults.string(forKey: Keys.sketchFontName)
             ?? SketchFont.patrickHand.rawValue

@@ -49,12 +49,14 @@ selection, and your image on the clipboard.
 - **Return**, **⌘C**, the checkmark, or a double-click copies the annotated image
   to the clipboard at native Retina resolution.
 - **Esc** cancels at any point.
-- Region video recording to `~/Movies/SimpleShot` (H.264 MP4), with a small
-  stop pill and a link to reveal the file. The recording is also put on the
-  clipboard as a file URL.
+- Region video recording to the save folder, `~/Desktop` by default (H.264
+  MP4), with a small stop pill and a link to reveal the file. The recording is
+  also put on the clipboard as a file URL.
+- **Save image (⌘S):** writes the annotated screenshot as a timestamped PNG to
+  the same save folder (`~/Desktop` by default).
 - Menu-bar only: no Dock icon, no main window.
-- Settings for shortcut, copy sound, cursor inclusion, video frame rate and
-  output folder, and launch at login.
+- Settings for shortcut, copy sound, cursor inclusion, video frame rate, the
+  save folder for recordings and images, and launch at login.
 
 ## Reference sheets
 
@@ -147,9 +149,10 @@ While waiting for a selection, a small hint follows the cursor:
 `Click “Safari” to capture · or drag`. This keeps the instruction right where
 you are looking instead of at the top of the screen.
 
-Screenshots are copied as PNG (and TIFF for older apps). Videos are saved as
-`~/Movies/SimpleShot/Recording <date>.mp4` and the file URL is copied to the
-clipboard.
+Screenshots are copied as PNG (and TIFF for older apps). Videos are saved to
+the save folder as `Recording <date>.mp4` (`~/Desktop` by default) and the file
+URL is copied to the clipboard. **⌘S** instead writes the annotated screenshot
+to the same folder as `SimpleShot <date>.png`.
 
 ### Keyboard shortcuts in the overlay
 
@@ -168,6 +171,7 @@ clipboard.
 | `[` / `]` | Thinner / thicker stroke |
 | `⌘Z` | Undo |
 | `Return` / `⌘C` | Copy |
+| `⌘S` | Save image to the save folder |
 | `Delete` | Remove the selected annotation |
 | `Esc` | Deselect annotation / cancel |
 | Arrow keys | Nudge selection (`⇧` for 10 px) |
