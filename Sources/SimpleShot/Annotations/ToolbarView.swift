@@ -4,6 +4,8 @@ import SwiftUI
 enum ToolbarMode {
     case screenshot
     case video
+    case gif
+    case scroll
 }
 
 enum ToolbarAction {
@@ -98,8 +100,8 @@ struct CaptureToolbarView: View {
             switch model.mode {
             case .screenshot:
                 screenshotTools
-            case .video:
-                videoTools
+            case .video, .gif, .scroll:
+                recordingTools
             }
         }
         .padding(.horizontal, 7)
@@ -210,9 +212,9 @@ struct CaptureToolbarView: View {
         }
     }
 
-    private var videoTools: some View {
+    private var recordingTools: some View {
         HStack(spacing: 6) {
-            Image(systemName: "video")
+            Image(systemName: recordingSymbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white.opacity(0.8))
 
@@ -223,13 +225,21 @@ struct CaptureToolbarView: View {
 
             toolbarDivider
 
-            ConfirmButton(mode: .video) {
+            ConfirmButton(mode: model.mode) {
                 model.onAction?(.confirm)
             }
 
             ToolbarIconButton(symbol: "xmark", help: "Cancel (Esc)") {
                 model.onAction?(.cancel)
             }
+        }
+    }
+
+    private var recordingSymbol: String {
+        switch model.mode {
+        case .gif: return "photo.stack"
+        case .scroll: return "arrow.up.and.down"
+        default: return "video"
         }
     }
 
@@ -478,7 +488,10 @@ private struct WidthCycleButton: View {
 
     var body: some View {
         Button {
-            model.lineWidthIndex = (model.lineWidthIndex + 1) % Palette.lineWidths.count
+            model.lineWidthIndex = min(
+                model.lineWidthIndex + 1,
+                Palette.lineWidths.count - 1
+            )
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 6)
@@ -595,11 +608,11 @@ private struct ConfirmButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: mode == .video ? "record.circle.fill" : "checkmark")
+                Image(systemName: symbolName)
                     .font(.system(size: 11.5, weight: .bold))
-                Text(mode == .video ? "Record" : "Copy")
+                Text(label)
                     .font(.system(size: 11.5, weight: .semibold))
-                if mode == .screenshot {
+                if mode == .screenshot || mode == .scroll {
                     Text("↵")
                         .font(.system(size: 9.5, weight: .medium, design: .rounded))
                         .opacity(0.55)
@@ -615,12 +628,41 @@ private struct ConfirmButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(mode == .video ? "Start recording (Enter)" : "Copy to clipboard (Enter)")
+        .help(helpText)
+    }
+
+    private var label: String {
+        switch mode {
+        case .screenshot: return "Copy"
+        case .video: return "Record"
+        case .gif: return "Record GIF"
+        case .scroll: return "Capture"
+        }
+    }
+
+    private var symbolName: String {
+        switch mode {
+        case .screenshot: return "checkmark"
+        case .video, .gif: return "record.circle.fill"
+        case .scroll: return "arrow.up.and.down"
+        }
+    }
+
+    private var helpText: String {
+        switch mode {
+        case .screenshot: return "Copy to clipboard (Enter)"
+        case .video: return "Start recording (Enter)"
+        case .gif: return "Start GIF recording (Enter)"
+        case .scroll: return "Start scrolling capture (Enter)"
+        }
     }
 
     private var accent: Color {
-        mode == .video
-            ? Color(red: 1, green: 0.27, blue: 0.23)
-            : Color.accentColor
+        switch mode {
+        case .video, .gif:
+            return Color(red: 1, green: 0.27, blue: 0.23)
+        default:
+            return Color.accentColor
+        }
     }
 }

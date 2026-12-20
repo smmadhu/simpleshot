@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import CoreMedia
 import ScreenCaptureKit
+import SimpleShotKit
 
 final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     enum RecorderError: LocalizedError {
@@ -31,6 +32,7 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private let scale: CGFloat
     private let fps: Int
     private let includeCursor: Bool
+    private let onFinish: (Result<URL, Error>) -> Void
 
     private let queue = DispatchQueue(label: "app.simpleshot.SimpleShot.video-writer")
     private var stream: SCStream?
@@ -41,7 +43,6 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private var sessionStarted = false
     private var isStopping = false
     private var didFinish = false
-    private var completion: ((Result<URL, Error>) -> Void)?
 
     init(
         folder: String,
@@ -49,13 +50,15 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         rect: CGRect,
         scale: CGFloat,
         fps: Int,
-        includeCursor: Bool
+        includeCursor: Bool,
+        onFinish: @escaping (Result<URL, Error>) -> Void
     ) throws {
         self.screen = screen
         self.sourceRect = rect
         self.scale = scale
         self.fps = max(15, min(60, fps))
         self.includeCursor = includeCursor
+        self.onFinish = onFinish
 
         let directory = URL(fileURLWithPath: folder, isDirectory: true)
         try FileManager.default.createDirectory(
@@ -63,19 +66,7 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             withIntermediateDirectories: true
         )
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        var url = directory.appendingPathComponent(
-            "Recording \(formatter.string(from: Date())).mp4"
-        )
-        var suffix = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = directory.appendingPathComponent(
-                "Recording \(formatter.string(from: Date())) \(suffix).mp4"
-            )
-            suffix += 1
-        }
+        let url = SaveLocation.recordingURL(in: folder, fileExtension: "mp4")
         try? FileManager.default.removeItem(at: url)
         outputURL = url
     }
@@ -123,43 +114,51 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         self.input = input
         self.adaptor = adaptor
 
-        let content = try await SCShareableContent.excludingDesktopWindows(
-            false,
-            onScreenWindowsOnly: true
-        )
-        guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
-            throw RecorderError.displayNotFound
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                false,
+                onScreenWindowsOnly: true
+            )
+            guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
+                throw RecorderError.displayNotFound
+            }
+
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let excluded = content.windows.filter {
+                $0.owningApplication?.processID == pid
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: excluded)
+
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = sourceRect
+            configuration.width = width
+            configuration.height = height
+            configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
+            configuration.pixelFormat = kCVPixelFormatType_32BGRA
+            configuration.showsCursor = includeCursor
+            configuration.captureResolution = .best
+            configuration.scalesToFit = false
+            configuration.colorSpaceName = CGColorSpace.sRGB
+            configuration.queueDepth = 6
+
+            let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            try await stream.startCapture()
+            self.stream = stream
+        } catch {
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: outputURL)
+            self.writer = nil
+            self.input = nil
+            self.adaptor = nil
+            throw error
         }
-
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let excluded = content.windows.filter {
-            $0.owningApplication?.processID == pid
-        }
-        let filter = SCContentFilter(display: display, excludingWindows: excluded)
-
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = sourceRect
-        configuration.width = width
-        configuration.height = height
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.showsCursor = includeCursor
-        configuration.captureResolution = .best
-        configuration.scalesToFit = false
-        configuration.colorSpaceName = CGColorSpace.sRGB
-        configuration.queueDepth = 6
-
-        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        self.stream = stream
     }
 
-    func stop(completion: @escaping (Result<URL, Error>) -> Void) {
+    func stop() {
         queue.async {
             guard !self.isStopping else { return }
             self.isStopping = true
-            self.completion = completion
         }
 
         let stream = self.stream
@@ -181,7 +180,11 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         guard type == .screen, !isStopping else { return }
         guard let writer else { return }
         if writer.status == .failed {
+            isStopping = true
             finishWriter()
+            Task {
+                try? await stream.stopCapture()
+            }
             return
         }
         guard writer.status == .writing else { return }
@@ -220,11 +223,13 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
 
         guard sessionStarted else {
             writer.cancelWriting()
+            try? FileManager.default.removeItem(at: outputURL)
             complete(.failure(RecorderError.noFrames))
             return
         }
 
         guard writer.status == .writing else {
+            try? FileManager.default.removeItem(at: outputURL)
             complete(.failure(writer.error ?? RecorderError.writeFailed))
             return
         }
@@ -235,16 +240,16 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             if writer.status == .completed {
                 self.complete(.success(self.outputURL))
             } else {
+                try? FileManager.default.removeItem(at: self.outputURL)
                 self.complete(.failure(writer.error ?? RecorderError.writeFailed))
             }
         }
     }
 
     private func complete(_ result: Result<URL, Error>) {
-        guard let completion else { return }
-        self.completion = nil
+        let handler = onFinish
         DispatchQueue.main.async {
-            completion(result)
+            handler(result)
         }
     }
 

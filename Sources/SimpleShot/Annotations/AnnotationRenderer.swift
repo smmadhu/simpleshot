@@ -1,166 +1,13 @@
 import AppKit
 
-enum CaptureTool: String, CaseIterable, Identifiable {
-    case select
-    case arrow
-    case line
-    case rectangle
-    case ellipse
-    case pen
-    case highlighter
-    case text
-    case redact
-
-    var id: String { rawValue }
-
-    var isDrawing: Bool { self != .select }
-
-    var isShape: Bool {
-        self == .line || self == .rectangle || self == .ellipse
-    }
-
-    var title: String {
-        switch self {
-        case .select: return "Select / move"
-        case .arrow: return "Arrow"
-        case .line: return "Line"
-        case .rectangle: return "Rectangle"
-        case .ellipse: return "Circle"
-        case .pen: return "Pen"
-        case .highlighter: return "Highlighter"
-        case .text: return "Text"
-        case .redact: return "Blur / pixelate / redact"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .select: return "cursorarrow"
-        case .arrow: return "arrow.up.right"
-        case .line: return "line.diagonal"
-        case .rectangle: return "rectangle"
-        case .ellipse: return "circle"
-        case .pen: return "pencil.tip"
-        case .highlighter: return "highlighter"
-        case .text: return "textformat"
-        case .redact: return "eye.slash"
-        }
-    }
-}
-
-enum StrokeStyle: String, CaseIterable, Equatable {
-    case solid
-    case dashed
-    case dotted
-
-    var title: String {
-        switch self {
-        case .solid: return "Solid"
-        case .dashed: return "Dashed"
-        case .dotted: return "Dotted"
-        }
-    }
-}
-
-enum RedactionStyle: String, CaseIterable, Equatable {
-    case blur
-    case pixelate
-    case solid
-
-    var title: String {
-        switch self {
-        case .blur: return "Blur"
-        case .pixelate: return "Pixelate"
-        case .solid: return "Redact"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .blur: return "eye.slash"
-        case .pixelate: return "square.grid.3x3"
-        case .solid: return "rectangle.fill"
-        }
-    }
-}
-
-enum SketchRoughness: String, CaseIterable, Identifiable {
-    case light
-    case medium
-    case heavy
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .light: return "Light"
-        case .medium: return "Medium"
-        case .heavy: return "Heavy"
-        }
-    }
-
-    /// How far the stroke wanders off the ideal line.
-    var jitterScale: CGFloat {
-        switch self {
-        case .light: return 0.3
-        case .medium: return 1.0
-        case .heavy: return 1.9
-        }
-    }
-
-    /// Light draws one pass; the rougher levels double-stroke the line.
-    var passes: Int {
-        self == .light ? 1 : 2
-    }
-}
-
-enum ArrowheadStyle: String, CaseIterable, Identifiable {
-    case open
-    case double
-    case bar
-    case dot
-    case triangle
-    case none
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .open: return "Open V"
-        case .double: return "Double V"
-        case .bar: return "Bar"
-        case .dot: return "Dot"
-        case .triangle: return "Triangle"
-        case .none: return "None"
-        }
-    }
-}
-
-struct Annotation: Identifiable {
-    let id = UUID()
-    var tool: CaptureTool
-    /// Points in selection-local coordinates (origin = selection top-left).
-    var points: [CGPoint]
-    var color: NSColor
-    var lineWidth: CGFloat
-    var strokeStyle: StrokeStyle = .solid
-    var text: String? = nil
-    var fontSize: CGFloat = 16
-    var textRect: CGRect = .zero
-    var textImage: NSImage? = nil
-    var redactionStyle: RedactionStyle = .blur
-    var redactionImage: NSImage? = nil
-    /// Optional midpoint the arrow/line curve passes through.
-    var arrowBend: CGPoint? = nil
-    var sketch: Bool = false
-    var sketchRoughness: SketchRoughness = .light
-    var sketchSeed: UInt64 = 0
-    var arrowhead: ArrowheadStyle = .open
-    var fontName: String? = nil
+struct RedactionRenderContext {
+    let captured: CGImage
+    let scale: CGFloat
+    let selection: CGRect
 }
 
 enum AnnotationRenderer {
-    static func draw(_ annotation: Annotation) {
+    static func draw(_ annotation: Annotation, redactionContext: RedactionRenderContext? = nil) {
         guard let first = annotation.points.first else { return }
         let color = annotation.color
         color.setStroke()
@@ -257,17 +104,15 @@ enum AnnotationRenderer {
             path.stroke()
 
         case .pen:
-            drawFreehand(
-                annotation.points,
-                width: annotation.lineWidth,
+            drawStroke(
+                annotation,
                 color: color,
                 style: annotation.strokeStyle
             )
 
         case .highlighter:
-            drawFreehand(
-                annotation.points,
-                width: annotation.lineWidth,
+            drawStroke(
+                annotation,
                 color: color.withAlphaComponent(0.32),
                 style: .solid
             )
@@ -276,7 +121,7 @@ enum AnnotationRenderer {
             drawText(annotation)
 
         case .redact:
-            drawRedaction(annotation)
+            drawRedaction(annotation, context: redactionContext)
         }
     }
 
@@ -325,20 +170,42 @@ enum AnnotationRenderer {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    private static func drawRedaction(_ annotation: Annotation) {
+    private static func drawRedaction(
+        _ annotation: Annotation,
+        context: RedactionRenderContext?
+    ) {
         guard let first = annotation.points.first,
               let last = annotation.points.last else { return }
         let rect = rectFrom(first, last)
         guard rect.width > 1, rect.height > 1 else { return }
 
-        if let image = annotation.redactionImage {
-            drawImage(image, in: rect)
-            return
-        }
-
         if annotation.redactionStyle == .solid {
             NSColor.black.setFill()
             NSBezierPath(rect: rect).fill()
+            return
+        }
+
+        // Re-derive blur/pixelate from the frozen capture at the current rect
+        // and selection so moving a redaction never draws stale pixels.
+        if let context {
+            if let image = RedactionRenderer.makeImage(
+                captured: context.captured,
+                scale: context.scale,
+                selection: context.selection,
+                localRect: rect,
+                style: annotation.redactionStyle
+            ) {
+                drawImage(image, in: rect)
+                return
+            }
+            // If processing fails, cover with solid black rather than exposing content.
+            NSColor.black.setFill()
+            NSBezierPath(rect: rect).fill()
+            return
+        }
+
+        if let image = annotation.redactionImage {
+            drawImage(image, in: rect)
             return
         }
 
@@ -888,6 +755,32 @@ enum AnnotationRenderer {
         )
     }
 
+    private static func drawStroke(
+        _ annotation: Annotation,
+        color: NSColor,
+        style: StrokeStyle
+    ) {
+        guard annotation.sketch, annotation.points.count > 1 else {
+            drawFreehand(
+                annotation.points,
+                width: annotation.lineWidth,
+                color: color,
+                style: style
+            )
+            return
+        }
+        let roughness = annotation.sketchRoughness
+        let jitter = max(1.6, annotation.lineWidth * 0.6) * roughness.jitterScale
+        roughPolyline(
+            annotation.points,
+            color: color,
+            width: annotation.lineWidth,
+            jitter: jitter,
+            seed: sketchSeed(annotation),
+            passes: roughness.passes
+        )
+    }
+
     private static func drawFreehand(
         _ points: [CGPoint],
         width: CGFloat,
@@ -939,94 +832,9 @@ enum AnnotationRenderer {
         if let last = points.last {
             path.line(to: last)
         }
-        path.stroke()
-    }
-}
-
-enum ImageExporter {
-    /// Combines the frozen screen capture, the selected rectangle and the
-    /// annotations into a single image at the display's native pixel density.
-    static func render(
-        captured: CGImage,
-        scale: CGFloat,
-        selection: CGRect,
-        annotations: [Annotation]
-    ) -> NSImage? {
-        let pixelWidth = Int((selection.width * scale).rounded())
-        let pixelHeight = Int((selection.height * scale).rounded())
-        guard pixelWidth > 0, pixelHeight > 0 else { return nil }
-
-        let cropRect = CGRect(
-            x: (selection.minX * scale).rounded(),
-            y: (selection.minY * scale).rounded(),
-            width: CGFloat(pixelWidth),
-            height: CGFloat(pixelHeight)
-        ).integral
-
-        guard let cropped = captured.cropping(to: cropRect) else { return nil }
-
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: pixelWidth,
-            pixelsHigh: pixelHeight,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return nil }
-
-        rep.size = NSSize(width: pixelWidth, height: pixelHeight)
-
-        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        context.imageInterpolation = .high
-
-        let image = NSImage(
-            cgImage: cropped,
-            size: NSSize(width: pixelWidth, height: pixelHeight)
-        )
-        image.draw(in: NSRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
-
-        // Flip so annotation coordinates (top-left origin) map correctly,
-        // and scale points to native pixels.
-        context.cgContext.saveGState()
-        context.cgContext.translateBy(x: 0, y: CGFloat(pixelHeight))
-        context.cgContext.scaleBy(x: scale, y: -scale)
-        for annotation in annotations {
-            AnnotationRenderer.draw(annotation)
+        if points.count > 1 {
+            color.setStroke()
         }
-        context.cgContext.restoreGState()
-
-        NSGraphicsContext.restoreGraphicsState()
-
-        let result = NSImage(size: NSSize(width: pixelWidth, height: pixelHeight))
-        result.addRepresentation(rep)
-        return result
-    }
-
-    static func pngData(from image: NSImage) -> Data? {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
-    }
-
-    static func copyToPasteboard(_ image: NSImage) {
-        let tiff = image.tiffRepresentation
-        let png = tiff.flatMap(NSBitmapImageRep.init(data:))?
-            .representation(using: .png, properties: [:])
-
-        var types: [NSPasteboard.PasteboardType] = []
-        if png != nil { types.append(.png) }
-        if tiff != nil { types.append(.tiff) }
-
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.declareTypes(types, owner: nil)
-        if let png { pasteboard.setData(png, forType: .png) }
-        if let tiff { pasteboard.setData(tiff, forType: .tiff) }
+        path.stroke()
     }
 }

@@ -18,6 +18,12 @@ final class HotKeyManager {
     func register(_ combo: KeyCombo) -> Bool {
         installHandlerIfNeeded()
 
+        // Re-selecting the active shortcut is a no-op instead of a duplicate
+        // Carbon registration.
+        if combo == current, hotKeyRef != nil {
+            return true
+        }
+
         var newRef: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: signature, id: 1)
         let status = RegisterEventHotKey(

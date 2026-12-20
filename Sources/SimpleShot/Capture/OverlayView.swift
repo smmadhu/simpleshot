@@ -1,4 +1,5 @@
 import AppKit
+import SimpleShotKit
 import Combine
 import SwiftUI
 
@@ -7,7 +8,10 @@ import SwiftUI
 enum OverlayResult {
     case screenshot(NSImage)
     case savedImage(URL)
+    case copiedText(TextRecognitionResult)
     case video(rect: CGRect, screen: NSScreen, scale: CGFloat)
+    case gif(rect: CGRect, screen: NSScreen, scale: CGFloat)
+    case scroll(rect: CGRect, screen: NSScreen, scale: CGFloat)
     case cancel
 }
 
@@ -16,6 +20,76 @@ struct HoverWindowInfo: Identifiable {
     let owner: String
     let name: String
     let frame: CGRect
+}
+
+enum OCRStatus {
+    case reading
+    case noText
+}
+
+@MainActor
+final class OCRStatusModel: ObservableObject {
+    @Published var status: OCRStatus = .reading
+    var onCancel: (() -> Void)?
+}
+
+private struct OCRStatusView: View {
+    @ObservedObject var model: OCRStatusModel
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if model.status == .reading {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.7)
+                    .frame(width: 14, height: 14)
+            } else {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.orange)
+            }
+
+            Text(model.status == .reading ? "Reading text…" : "No text found · drag a new area")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+
+            Rectangle()
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 1, height: 14)
+
+            Button {
+                model.onCancel?()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 20, height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.white.opacity(0.1))
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Cancel (Esc)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.black.opacity(0.82))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+        .environment(\.colorScheme, .dark)
+    }
 }
 
 // MARK: - Window
@@ -58,16 +132,17 @@ final class OverlayView: NSView {
         case resizing(handle: Handle, original: CGRect, start: CGPoint)
         case drawing
         case pressingWindow(start: CGPoint, window: HoverWindowInfo)
+        case pressingOCR(start: CGPoint)
         case movingAnnotation(id: UUID, start: CGPoint, original: Annotation)
         case resizingAnnotationEnd(id: UUID, handle: ArrowHandle, original: Annotation)
         case bendingArrow(id: UUID, original: Annotation)
 
         var showsHandles: Bool {
             switch self {
-            case .idle, .moving, .resizing, .drawing, .movingAnnotation,
-                 .resizingAnnotationEnd, .bendingArrow:
+            case .idle, .drafting, .moving, .resizing, .drawing, .pressingOCR,
+                 .movingAnnotation, .resizingAnnotationEnd, .bendingArrow:
                 return true
-            case .drafting, .pressingWindow:
+            case .pressingWindow:
                 return false
             }
         }
@@ -87,7 +162,15 @@ final class OverlayView: NSView {
 
     var onResult: ((OverlayResult) -> Void)?
 
-    private(set) var selection: CGRect?
+    private(set) var selection: CGRect? {
+        didSet {
+            guard mode == .ocr, oldValue != selection, !hasFinished else { return }
+            // Any selection change makes an in-flight OCR read stale, and the
+            // status pill should stay near the selection while dragging/nudging.
+            ocrGeneration += 1
+            positionOCRStatus()
+        }
+    }
     private var annotations: [Annotation] = []
     private var draftAnnotation: Annotation?
     private var interaction: Interaction = .idle
@@ -105,7 +188,11 @@ final class OverlayView: NSView {
 
     private var textEditor: TextEditorBox?
     private var textEditOriginal: Annotation?
+    private var textEditOriginalIndex: Int?
     private var isEditingText = false
+    private var ocrGeneration = 0
+    private var ocrStatusModel: OCRStatusModel?
+    private var ocrHudHost: NSHostingView<OCRStatusView>?
 
     private var selectedAnnotationID: UUID? {
         didSet { syncSelectedText() }
@@ -119,7 +206,14 @@ final class OverlayView: NSView {
         self.scale = captured.scale
         self.screen = captured.screen
         self.mode = mode
-        self.toolbarModel = CaptureToolbarModel(mode: mode == .video ? .video : .screenshot)
+        let toolbarMode: ToolbarMode
+        switch mode {
+        case .video: toolbarMode = .video
+        case .gif: toolbarMode = .gif
+        case .scroll: toolbarMode = .scroll
+        default: toolbarMode = .screenshot
+        }
+        self.toolbarModel = CaptureToolbarModel(mode: toolbarMode)
 
         let viewBounds = NSRect(origin: .zero, size: captured.screen.frame.size)
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
@@ -173,13 +267,15 @@ final class OverlayView: NSView {
 
         toolbarModel.$colorIndex
             .dropFirst()
-            .sink { [weak self] _ in
+            .sink { [weak self] index in
                 guard let self else { return }
+                let colors = Palette.menuColors
+                let color = colors[min(max(index, 0), colors.count - 1)].color
                 if let box = self.textEditor {
-                    box.textColor = self.toolbarModel.color
+                    box.textColor = color
                     self.window?.makeFirstResponder(box.textView)
                 } else {
-                    self.applyColorToSelection(self.toolbarModel.color)
+                    self.applyColorToSelection(color)
                 }
             }
             .store(in: &cancellables)
@@ -258,10 +354,15 @@ final class OverlayView: NSView {
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: selection).addClip()
 
+        let redactionContext = RedactionRenderContext(
+            captured: captured,
+            scale: scale,
+            selection: selection
+        )
         context.saveGState()
         context.translateBy(x: selection.minX, y: selection.minY)
         for annotation in annotations {
-            AnnotationRenderer.draw(annotation)
+            AnnotationRenderer.draw(annotation, redactionContext: redactionContext)
         }
         if let draftAnnotation {
             AnnotationRenderer.draw(draftAnnotation)
@@ -271,10 +372,16 @@ final class OverlayView: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    private var overlayAccent: NSColor {
+        switch mode {
+        case .video, .gif: return .systemRed
+        case .scroll: return .systemBlue
+        default: return .controlAccentColor
+        }
+    }
+
     private func drawSelectionChrome(_ rect: CGRect) {
-        let accent = mode == .video
-            ? NSColor.systemRed
-            : NSColor.controlAccentColor
+        let accent = overlayAccent
 
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -312,9 +419,7 @@ final class OverlayView: NSView {
     }
 
     private func drawWindowChrome(_ window: HoverWindowInfo) {
-        let accent = mode == .video
-            ? NSColor.systemRed
-            : NSColor.controlAccentColor
+        let accent = overlayAccent
 
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -424,7 +529,7 @@ final class OverlayView: NSView {
             zoomed.draw(in: destination)
         }
 
-        if sourcePixelSize >= 16 {
+        if sourcePixelSize >= 8 {
             let step = content.width / sourcePixelSize
             NSColor.white.withAlphaComponent(0.08).setStroke()
             var gridX = content.minX
@@ -501,10 +606,13 @@ final class OverlayView: NSView {
     override func layout() {
         super.layout()
         positionToolbar()
+        positionOCRStatus()
     }
 
     private func showToolbarIfNeeded() {
         guard selection != nil, toolbarHost == nil else { return }
+        // OCR mode uses its own compact status HUD, never the annotation toolbar.
+        guard mode != .ocr else { return }
 
         let host = NSHostingView(rootView: CaptureToolbarView(model: toolbarModel))
         host.wantsLayer = true
@@ -525,6 +633,74 @@ final class OverlayView: NSView {
     private func removeToolbar() {
         toolbarHost?.removeFromSuperview()
         toolbarHost = nil
+    }
+
+    private func showOCRStatus() {
+        if ocrHudHost == nil {
+            let model = OCRStatusModel()
+            model.onCancel = { [weak self] in
+                self?.finish(.cancel)
+            }
+            let host = NSHostingView(rootView: OCRStatusView(model: model))
+            host.wantsLayer = true
+            host.layer?.backgroundColor = .clear
+            addSubview(host)
+            ocrStatusModel = model
+            ocrHudHost = host
+            host.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.08
+                host.animator().alphaValue = 1
+            }
+        }
+        ocrStatusModel?.status = .reading
+        refreshOCRStatusLayout()
+    }
+
+    private func refreshOCRStatusLayout() {
+        guard let host = ocrHudHost else { return }
+        host.invalidateIntrinsicContentSize()
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        positionOCRStatus()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let host = self.ocrHudHost else { return }
+            host.invalidateIntrinsicContentSize()
+            host.layoutSubtreeIfNeeded()
+            self.positionOCRStatus()
+        }
+    }
+
+    private func removeOCRStatus() {
+        ocrGeneration += 1
+        ocrHudHost?.removeFromSuperview()
+        ocrHudHost = nil
+        ocrStatusModel = nil
+    }
+
+    private func positionOCRStatus() {
+        guard let host = ocrHudHost, let selection else { return }
+        host.layoutSubtreeIfNeeded()
+        var size = host.fittingSize
+        if size.width < 10 || size.height < 10 {
+            size = host.intrinsicContentSize
+        }
+        guard size.width > 0, size.height > 0 else { return }
+
+        var x = selection.midX - size.width / 2
+        x = min(max(x, margin), bounds.width - size.width - margin)
+
+        var y = selection.maxY + gap
+        if y + size.height > bounds.height - margin {
+            y = selection.minY - size.height - gap
+        }
+        if y < margin {
+            y = min(bounds.height - size.height - margin, selection.maxY + gap)
+        }
+        if y < margin {
+            y = margin
+        }
+        host.frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
     private func positionToolbar() {
@@ -552,7 +728,9 @@ final class OverlayView: NSView {
         }
 
         host.frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
-        debugLog("toolbar selection=\(selection) host=\(host.frame) fitting=\(size)")
+        debugLog(
+            "toolbar tool=\(toolbarModel.tool.rawValue) interaction=\(String(describing: interaction)) selection=\(String(describing: selection)) host=\(host.frame) fitting=\(size)"
+        )
     }
 
     private func refreshToolbarLayout() {
@@ -700,6 +878,9 @@ final class OverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        debugLog(
+            "mouseDown \(point) tool=\(toolbarModel.tool.rawValue) interaction=\(String(describing: interaction)) selection=\(String(describing: selection)) inToolbar=\(isInsideToolbar(point))"
+        )
 
         if isInsideToolbar(point) { return }
 
@@ -711,7 +892,6 @@ final class OverlayView: NSView {
         window?.makeFirstResponder(self)
         lastMousePoint = point
         cursorHint?.isHidden = true
-        debugLog("mouseDown \(point) selection=\(String(describing: selection)) tool=\(toolbarModel.tool.rawValue)")
 
         guard let selection else {
             if hoveredWindow == nil {
@@ -744,6 +924,9 @@ final class OverlayView: NSView {
         }
 
         if let handle = handle(at: point, in: selection) {
+            if mode == .ocr {
+                ocrGeneration += 1
+            }
             interaction = .resizing(handle: handle, original: selection, start: point)
             return
         }
@@ -763,10 +946,9 @@ final class OverlayView: NSView {
                 selectedAnnotationID = hitAnnotation.id
                 return
             }
-            if selection.contains(point) {
-                confirm()
-                return
-            }
+            // Double-clicking empty space no longer copies and closes the
+            // overlay; that was too easy to trigger while finishing text.
+            // Use Return, ⌘C, or the Copy button to confirm deliberately.
         }
 
         if let hitAnnotation, toolbarModel.tool == .select {
@@ -781,14 +963,22 @@ final class OverlayView: NSView {
         }
 
         if selection.contains(point) {
-            switch toolbarModel.tool {
-            case .select:
-                selectedAnnotationID = nil
-                interaction = .moving(start: point, original: selection)
-            case .text:
-                beginTextEditing(at: point, in: selection)
-            default:
-                beginAnnotation(at: point, in: selection)
+            if mode == .ocr {
+                // In OCR mode a drag inside the previous selection starts a
+                // fresh area so a failed read can be retried anywhere. Wait
+                // for real movement so a single click keeps the selection and
+                // its status pill.
+                interaction = .pressingOCR(start: point)
+            } else {
+                switch toolbarModel.tool {
+                case .select:
+                    selectedAnnotationID = nil
+                    interaction = .moving(start: point, original: selection)
+                case .text:
+                    beginTextEditing(at: point, in: selection)
+                default:
+                    beginAnnotation(at: point, in: selection)
+                }
             }
         } else {
             beginDraft(at: point)
@@ -801,7 +991,7 @@ final class OverlayView: NSView {
         if case .idle = interaction, isInsideToolbar(point) { return }
 
         switch interaction {
-        case .pressingWindow(let start, _):
+        case .pressingWindow(let start, _), .pressingOCR(let start):
             let distance = hypot(point.x - start.x, point.y - start.y)
             guard distance > 4 else { return }
             beginDraft(at: start)
@@ -834,6 +1024,7 @@ final class OverlayView: NSView {
             rect.origin.y = min(max(rect.origin.y, 0), bounds.height - rect.height)
             selection = rect
             updateSizeModel()
+            positionToolbar()
             needsDisplay = true
 
         case .resizing(let handle, let original, let start):
@@ -841,6 +1032,7 @@ final class OverlayView: NSView {
             let dy = point.y - start.y
             selection = resized(original, handle: handle, dx: dx, dy: dy)
             updateSizeModel()
+            positionToolbar()
             needsDisplay = true
 
         case .drawing:
@@ -849,7 +1041,13 @@ final class OverlayView: NSView {
                 x: min(max(point.x - selection.minX, 0), selection.width),
                 y: min(max(point.y - selection.minY, 0), selection.height)
             )
-            draft.points.append(local)
+            if draft.tool == .pen || draft.tool == .highlighter {
+                draft.points.append(local)
+            } else if draft.points.count >= 2 {
+                draft.points[1] = local
+            } else {
+                draft.points.append(local)
+            }
             draftAnnotation = draft
             needsDisplay = true
 
@@ -911,7 +1109,9 @@ final class OverlayView: NSView {
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         lastMousePoint = point
-        debugLog("mouseUp \(point) interaction=\(String(describing: interaction)) selection=\(String(describing: selection))")
+        debugLog(
+            "mouseUp \(point) tool=\(toolbarModel.tool.rawValue) interaction=\(String(describing: interaction)) selection=\(String(describing: selection))"
+        )
 
         if case .idle = interaction, isInsideToolbar(point) { return }
 
@@ -922,6 +1122,9 @@ final class OverlayView: NSView {
             updateSizeModel()
             showToolbarIfNeeded()
             needsDisplay = true
+            if mode == .ocr {
+                copyRecognizedText()
+            }
 
         case .drafting(let start):
             let dx = abs(point.x - start.x)
@@ -929,11 +1132,15 @@ final class OverlayView: NSView {
             if dx < 6 || dy < 6 {
                 selection = nil
                 removeToolbar()
+                removeOCRStatus()
             } else {
                 showToolbarIfNeeded()
             }
             updateSizeModel()
             needsDisplay = true
+            if mode == .ocr, selection != nil {
+                copyRecognizedText()
+            }
 
         case .drawing:
             let draftTool = draftAnnotation?.tool
@@ -998,11 +1205,21 @@ final class OverlayView: NSView {
             updateSizeModel()
             needsDisplay = true
 
-        case .moving, .resizing, .movingAnnotation, .resizingAnnotationEnd, .bendingArrow, .idle:
+        case .resizing:
+            if mode == .ocr {
+                copyRecognizedText()
+            }
+        case .pressingOCR:
+            // A plain click inside an existing OCR selection keeps it alive.
+            break
+        case .moving, .movingAnnotation, .resizingAnnotationEnd, .bendingArrow, .idle:
             break
         }
 
         interaction = .idle
+        // Redraw after the interaction ends so the magnifier disappears as
+        // soon as the pointer is up, even for move/resize releases.
+        needsDisplay = true
         positionToolbar()
         updateHover(at: point)
         updateCursor(at: point)
@@ -1099,11 +1316,26 @@ final class OverlayView: NSView {
                 return "Click “\(hoverName)” to capture   ·   or drag"
             }
             return "Drag to select an area   ·   or click a window   ·   esc"
+        case .ocr:
+            if let hoverName {
+                return "Click “\(hoverName)” to copy text   ·   or drag"
+            }
+            return "Drag to select text   ·   or click a window   ·   esc"
         case .video:
             if let hoverName {
                 return "Click “\(hoverName)” to record   ·   or drag"
             }
             return "Drag to record an area   ·   or click a window   ·   esc"
+        case .gif:
+            if let hoverName {
+                return "Click “\(hoverName)” to record GIF   ·   or drag"
+            }
+            return "Drag to record a GIF   ·   or click a window   ·   esc"
+        case .scroll:
+            if let hoverName {
+                return "Click “\(hoverName)” to scroll-capture   ·   or drag"
+            }
+            return "Drag to select the area to scroll-capture   ·   or click a window   ·   esc"
         }
     }
 
@@ -1138,6 +1370,7 @@ final class OverlayView: NSView {
         draftAnnotation = nil
         selectedAnnotationID = nil
         removeToolbar()
+        removeOCRStatus()
         hoveredWindow = nil
         cursorHint?.isHidden = true
         lastMousePoint = point
@@ -1175,6 +1408,7 @@ final class OverlayView: NSView {
             commitTextEditor()
         }
         textEditOriginal = nil
+        textEditOriginalIndex = nil
         selectedAnnotationID = nil
 
         let box = TextEditorBox(
@@ -1213,12 +1447,14 @@ final class OverlayView: NSView {
         guard annotation.tool == .text else { return }
         if let index = annotations.firstIndex(where: { $0.id == annotation.id }) {
             annotations.remove(at: index)
+            textEditOriginalIndex = index
+        } else {
+            textEditOriginalIndex = nil
         }
         textEditOriginal = annotation
         selectedAnnotationID = nil
 
         toolbarModel.textFontSize = annotation.fontSize
-        toolbarModel.sketchEnabled = annotation.fontName != nil
 
         let rect = annotation.textRect.width > 1
             ? annotation.textRect
@@ -1273,10 +1509,16 @@ final class OverlayView: NSView {
             padding: TextEditorBox.textPadding,
             fontName: box.fontName
         )
+        let insertionIndex = textEditOriginalIndex
         textEditOriginal = nil
+        textEditOriginalIndex = nil
         removeTextEditor()
 
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else {
+            updateSizeModel()
+            needsDisplay = true
+            return
+        }
 
         var newAnnotation = Annotation(
             tool: .text,
@@ -1295,7 +1537,11 @@ final class OverlayView: NSView {
         )
         newAnnotation.fontName = box.fontName
         newAnnotation.sketch = box.fontName != nil
-        annotations.append(newAnnotation)
+        if let insertionIndex, insertionIndex >= 0, insertionIndex <= annotations.count {
+            annotations.insert(newAnnotation, at: insertionIndex)
+        } else {
+            annotations.append(newAnnotation)
+        }
         selectedAnnotationID = newAnnotation.id
         toolbarModel.tool = .select
         updateSizeModel()
@@ -1304,11 +1550,17 @@ final class OverlayView: NSView {
 
     private func cancelTextEditor() {
         let original = textEditOriginal
+        let insertionIndex = textEditOriginalIndex
         textEditOriginal = nil
+        textEditOriginalIndex = nil
         removeTextEditor()
         toolbarModel.tool = .select
         if let original {
-            annotations.append(original)
+            if let insertionIndex, insertionIndex >= 0, insertionIndex <= annotations.count {
+                annotations.insert(original, at: insertionIndex)
+            } else {
+                annotations.append(original)
+            }
             updateSizeModel()
             needsDisplay = true
         }
@@ -1348,15 +1600,25 @@ final class OverlayView: NSView {
         }
 
         let minimum: CGFloat = 8
-        minX = min(minX, maxX - minimum)
-        maxX = max(maxX, minX + minimum)
-        minY = min(minY, maxY - minimum)
-        maxY = max(maxY, minY + minimum)
-
-        minX = max(0, minX)
-        minY = max(0, minY)
-        maxX = min(bounds.width, maxX)
-        maxY = min(bounds.height, maxY)
+        // Clamp only the edges this handle moves. The opposite edge stays
+        // fixed, so dragging a handle past the opposite side stops at the
+        // minimum size instead of pushing the whole selection or inverting it.
+        switch handle {
+        case .topLeft, .bottomLeft, .left:
+            minX = max(0, min(minX, original.maxX - minimum))
+        case .topRight, .bottomRight, .right:
+            maxX = min(bounds.width, max(maxX, original.minX + minimum))
+        case .top, .bottom:
+            break
+        }
+        switch handle {
+        case .topLeft, .topRight, .top:
+            minY = max(0, min(minY, original.maxY - minimum))
+        case .bottomLeft, .bottomRight, .bottom:
+            maxY = min(bounds.height, max(maxY, original.minY + minimum))
+        case .left, .right:
+            break
+        }
 
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
@@ -1380,6 +1642,10 @@ final class OverlayView: NSView {
     }
 
     private func updateCursor(at point: CGPoint) {
+        if let textEditor, let cursor = textEditor.resizeCursor(at: point) {
+            cursor.set()
+            return
+        }
         guard let selection else {
             if hoveredWindow != nil {
                 NSCursor.pointingHand.set()
@@ -1470,7 +1736,33 @@ final class OverlayView: NSView {
             x: point.x - selection.minX,
             y: point.y - selection.minY
         )
-        return annotations.reversed().first { annotationHit($0, at: local) }
+        let hits = annotations.reversed().filter { annotationHit($0, at: local) }
+        guard !hits.isEmpty else { return nil }
+        // Prefer a direct hit (arrow/line/pen/text/redaction, or a shape's
+        // border) over a hollow rectangle/ellipse's interior, so an arrow
+        // drawn inside a rectangle stays selectable. If only the interior
+        // was hit, fall back to the topmost shape so it still moves normally.
+        return hits.first(where: { isPreciseHit($0, at: local) }) ?? hits.first
+    }
+
+    private func isPreciseHit(_ annotation: Annotation, at point: CGPoint) -> Bool {
+        guard annotation.tool == .rectangle || annotation.tool == .ellipse else {
+            return true
+        }
+        guard let first = annotation.points.first,
+              let last = annotation.points.last else { return true }
+        let rect = rectFrom(first, last)
+        let tolerance = max(8, annotation.lineWidth + 6)
+        let innerWidth = rect.width - tolerance * 2
+        let innerHeight = rect.height - tolerance * 2
+        guard innerWidth > 0, innerHeight > 0 else { return true }
+        let inner = CGRect(
+            x: rect.minX + tolerance,
+            y: rect.minY + tolerance,
+            width: innerWidth,
+            height: innerHeight
+        )
+        return !inner.contains(point)
     }
 
     private func isArrowLike(_ annotation: Annotation) -> Bool {
@@ -1624,7 +1916,7 @@ final class OverlayView: NSView {
 
         case .pen, .highlighter:
             guard !annotation.points.isEmpty else { return false }
-            let tolerance = max(10, annotation.lineWidth / 2 + 6)
+            let tolerance = max(10, annotation.lineWidth + 6)
             if annotation.points.count == 1 {
                 return distance(from: point, to: annotation.points[0], annotation.points[0]) <= tolerance
             }
@@ -1665,9 +1957,17 @@ final class OverlayView: NSView {
         return hypot(point.x - projection.x, point.y - projection.y)
     }
 
-    private func hasMeaningfulExtent(_ annotation: Annotation) -> Bool {        guard let first = annotation.points.first, let last = annotation.points.last else { return false }
+    private func hasMeaningfulExtent(_ annotation: Annotation) -> Bool {
+        guard let first = annotation.points.first, let last = annotation.points.last else { return false }
         if annotation.tool == .pen || annotation.tool == .highlighter {
-            return annotation.points.count > 1
+            guard annotation.points.count > 1 else { return false }
+            var length: CGFloat = 0
+            for index in 1..<annotation.points.count {
+                let a = annotation.points[index - 1]
+                let b = annotation.points[index]
+                length += hypot(b.x - a.x, b.y - a.y)
+            }
+            return length > 2
         }
         return abs(last.x - first.x) > 2 || abs(last.y - first.y) > 2
     }
@@ -1675,6 +1975,9 @@ final class OverlayView: NSView {
     // MARK: Toolbar actions
 
     private func handleToolbarAction(_ action: ToolbarAction) {
+        debugLog(
+            "toolbar action=\(String(describing: action)) tool=\(toolbarModel.tool.rawValue) interaction=\(String(describing: interaction)) selection=\(String(describing: selection)) annotations=\(annotations.count)"
+        )
         switch action {
         case .undo:
             if isEditingText {
@@ -1694,9 +1997,55 @@ final class OverlayView: NSView {
 
         case .confirm:
             if isEditingText {
+                // First click finishes the text edit; copy on a later,
+                // deliberate Copy press instead of closing immediately.
                 commitTextEditor()
+                return
             }
             confirm()
+        }
+    }
+
+    private func copyRecognizedText() {
+        guard let selection, selection.width > 1, selection.height > 1 else {
+            NSSound.beep()
+            return
+        }
+
+        let pixelWidth = Int((selection.width * scale).rounded())
+        let pixelHeight = Int((selection.height * scale).rounded())
+        guard pixelWidth > 0, pixelHeight > 0 else {
+            NSSound.beep()
+            return
+        }
+        let cropRect = CGRect(
+            x: (selection.minX * scale).rounded(),
+            y: (selection.minY * scale).rounded(),
+            width: CGFloat(pixelWidth),
+            height: CGFloat(pixelHeight)
+        ).integral
+        guard let crop = captured.cropping(to: cropRect) else {
+            NSSound.beep()
+            return
+        }
+
+        showOCRStatus()
+        ocrGeneration += 1
+        let generation = ocrGeneration
+        Task { @MainActor [weak self] in
+            let recognized = await Task.detached(priority: .userInitiated) {
+                TextRecognizer.recognize(in: crop)
+            }.value
+            guard let self, !self.hasFinished, self.ocrGeneration == generation else {
+                return
+            }
+            guard !recognized.isEmpty else {
+                self.ocrStatusModel?.status = .noText
+                self.refreshOCRStatusLayout()
+                NSSound.beep()
+                return
+            }
+            self.finish(.copiedText(recognized))
         }
     }
 
@@ -1718,8 +2067,15 @@ final class OverlayView: NSView {
                 return
             }
             finish(.screenshot(image))
+        case .ocr:
+            // OCR confirms itself when text is recognized; ignore image copy.
+            NSSound.beep()
         case .video:
             finish(.video(rect: selection, screen: screen, scale: scale))
+        case .gif:
+            finish(.gif(rect: selection, screen: screen, scale: scale))
+        case .scroll:
+            finish(.scroll(rect: selection, screen: screen, scale: scale))
         }
     }
 
@@ -1757,7 +2113,26 @@ final class OverlayView: NSView {
     private func finish(_ result: OverlayResult) {
         guard !hasFinished else { return }
         hasFinished = true
-        debugLog("finish result=\(String(describing: result))")
+        let summary: String
+        switch result {
+        case .screenshot(let image):
+            summary = "screenshot \(Int(image.size.width))x\(Int(image.size.height))"
+        case .savedImage(let url):
+            summary = "savedImage \(url.lastPathComponent)"
+        case .copiedText(let result):
+            summary = "copiedText lines=\(result.lineCount) chars=\(result.formattedText(keepLineBreaks: true).count)"
+        case .video(let rect, _, let scale):
+            summary = "video rect=\(rect) scale=\(scale)"
+        case .gif(let rect, _, let scale):
+            summary = "gif rect=\(rect) scale=\(scale)"
+        case .scroll(let rect, _, let scale):
+            summary = "scroll rect=\(rect) scale=\(scale)"
+        case .cancel:
+            summary = "cancel"
+        }
+        debugLog(
+            "finish tool=\(toolbarModel.tool.rawValue) interaction=\(String(describing: interaction)) selection=\(String(describing: selection)) annotations=\(annotations.count) result=\(summary)"
+        )
         onResult?(result)
     }
 
@@ -1769,7 +2144,7 @@ final class OverlayView: NSView {
         }
 
         let shortcutFlags = event.modifierFlags.intersection([.command, .control, .option])
-        if shortcutFlags.isEmpty {
+        if shortcutFlags.isEmpty, mode == .screenshot {
             switch event.keyCode {
             case 9: // V
                 toolbarModel.tool = .select
@@ -1862,13 +2237,20 @@ final class OverlayView: NSView {
             updateSizeModel()
             needsDisplay = true
             return true
-        case 8 where event.modifierFlags.contains(.command): // cmd-c
-            confirm()
+        case 8 where event.modifierFlags.contains(.command): // cmd-c (⌘⇧C is not an OCR shortcut)
+            if event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command] {
+                confirm()
+            }
             return true
         case 1 where event.modifierFlags.contains(.command): // cmd-s
-            saveImage()
+            if event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command] {
+                saveImage()
+            }
             return true
         case 6 where event.modifierFlags.contains(.command): // cmd-z
+            guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command] else {
+                return true
+            }
             guard !annotations.isEmpty else { return true }
             let removed = annotations.removeLast()
             if removed.id == selectedAnnotationID {
@@ -1922,7 +2304,11 @@ final class OverlayView: NSView {
         rect.origin.y = min(max(rect.origin.y, 0), bounds.height - rect.height)
         selection = rect
         updateSizeModel()
-        positionToolbar()
+        if mode == .ocr {
+            copyRecognizedText()
+        } else {
+            positionToolbar()
+        }
         needsDisplay = true
     }
 
@@ -1984,11 +2370,13 @@ final class OverlayView: NSView {
             )
         ]
 
+        // Cover part of the synthetic window title so the pixelation is
+        // visibly demonstrated instead of hiding over a flat dark area.
         let redactRect = CGRect(
-            x: local.width * 0.6,
-            y: local.height * 0.7,
-            width: 160,
-            height: 72
+            x: local.width * 0.28,
+            y: 3,
+            width: local.width * 0.28,
+            height: 24
         )
         if let redaction = RedactionRenderer.makeImage(
             captured: captured,

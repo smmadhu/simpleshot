@@ -1,4 +1,5 @@
 import AppKit
+import SimpleShotKit
 import SwiftUI
 
 struct ToastView: View {
@@ -51,6 +52,13 @@ final class ToastController {
     private var panel: NSPanel?
     private var dismissWork: DispatchWorkItem?
 
+    func dismiss() {
+        dismissWork?.cancel()
+        dismissWork = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
     func show(
         icon: String,
         tint: Color = .green,
@@ -88,11 +96,15 @@ final class ToastController {
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = action == nil
+        panel.sharingType = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
         let visible = screen.visibleFrame
+        let minX = visible.minX + 8
+        let maxX = max(minX, visible.maxX - size.width - 8)
+        let x = min(max(visible.midX - size.width / 2, minX), maxX)
         let origin = NSPoint(
-            x: visible.midX - size.width / 2,
+            x: x,
             y: visible.minY + 66
         )
         panel.setFrameOrigin(origin)
@@ -114,6 +126,7 @@ final class ToastController {
 
 private struct RecordingPillView: View {
     let startDate: Date
+    let limit: TimeInterval?
     let onStop: () -> Void
 
     var body: some View {
@@ -123,10 +136,10 @@ private struct RecordingPillView: View {
                 .frame(width: 8, height: 8)
 
             TimelineView(.periodic(from: startDate, by: 0.5)) { context in
-                Text(timeString(from: context.date.timeIntervalSince(startDate)))
+                Text(timerText(elapsed: context.date.timeIntervalSince(startDate)))
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.92))
-                    .frame(minWidth: 42, alignment: .leading)
+                    .frame(minWidth: limit == nil ? 42 : 84, alignment: .leading)
             }
 
             Rectangle()
@@ -160,11 +173,8 @@ private struct RecordingPillView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func timeString(from interval: TimeInterval) -> String {
-        let total = max(0, Int(interval))
-        let minutes = total / 60
-        let seconds = total % 60
-        return String(format: "%02d:%02d", minutes, seconds)
+    private func timerText(elapsed: TimeInterval) -> String {
+        RecordingPillClock.display(elapsed: elapsed, limit: limit)
     }
 }
 
@@ -173,10 +183,15 @@ final class RecordingPillController {
     private let panel: NSPanel
     private let screen: NSScreen
 
-    init(screen: NSScreen, startDate: Date, onStop: @escaping () -> Void) {
+    init(
+        screen: NSScreen,
+        startDate: Date,
+        limit: TimeInterval? = nil,
+        onStop: @escaping () -> Void
+    ) {
         self.screen = screen
 
-        let view = RecordingPillView(startDate: startDate, onStop: onStop)
+        let view = RecordingPillView(startDate: startDate, limit: limit, onStop: onStop)
         let hosting = NSHostingView(rootView: view)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = .clear
@@ -195,6 +210,7 @@ final class RecordingPillController {
         panel.level = .statusBar
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
+        panel.sharingType = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 

@@ -12,6 +12,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let coordinator = CaptureCoordinator.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // CLI capture self-test: run before any menu-bar/hotkey/onboarding
+        // side effects so it does not mutate first-launch state.
+        if let index = CommandLine.arguments.firstIndex(of: "--selftest-capture"),
+           CommandLine.arguments.indices.contains(index + 1) {
+            let path = CommandLine.arguments[index + 1]
+            Task { @MainActor in
+                guard let screen = NSScreen.main else {
+                    print("Capture failed: no main screen")
+                    exit(1)
+                }
+                do {
+                    let captured = try await CaptureService.capture(
+                        screen: screen,
+                        includeCursor: false
+                    )
+                    let rep = NSBitmapImageRep(cgImage: captured.image)
+                    guard let data = rep.representation(using: .png, properties: [:]) else {
+                        print("Capture failed: could not encode PNG")
+                        exit(1)
+                    }
+                    try data.write(to: URL(fileURLWithPath: path))
+                    print("Wrote capture \(path) (\(captured.image.width)×\(captured.image.height))")
+                    exit(0)
+                } catch {
+                    print("Capture failed: \(error)")
+                    exit(1)
+                }
+            }
+            return
+        }
+
+        setupMainMenu()
         setupStatusItem()
         setupHotKey()
 
@@ -24,12 +56,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.statusItem.menu?.update()
         }
 
+        coordinator.onOpenSettings = { [weak self] in
+            self?.openSettings()
+        }
+
         refreshStatusButton()
+
+        let isDemoPreview = ["--demo-overlay", "--demo-modebar", "--demo-ocr"]
+            .contains { CommandLine.arguments.contains($0) }
 
         // Register with TCC and show the system prompt on first launch.
         // Without an explicit request the app never appears in
-        // Privacy & Security → Screen & System Audio Recording.
-        if !ScreenPermission.isGranted {
+        // Privacy & Security → Screen & System Audio Recording. Preview modes
+        // use a synthetic image and must not prompt for screen access.
+        if !ScreenPermission.isGranted, !isDemoPreview {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 ScreenPermission.request()
             }
@@ -39,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // first launch so it is obvious that it started.
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "didShowFirstLaunchHint"),
-           !CommandLine.arguments.contains("--demo-overlay") {
+           !isDemoPreview {
             defaults.set(true, forKey: "didShowFirstLaunchHint")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 self.coordinator.showModeBar()
@@ -56,25 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.coordinator.showModeBarDemo()
             }
         }
-        if let index = CommandLine.arguments.firstIndex(of: "--selftest-capture"),
-           CommandLine.arguments.indices.contains(index + 1) {
-            let path = CommandLine.arguments[index + 1]
-            Task { @MainActor in
-                guard let screen = NSScreen.main else { exit(1) }
-                do {
-                    let captured = try await CaptureService.capture(
-                        screen: screen,
-                        includeCursor: false
-                    )
-                    let rep = NSBitmapImageRep(cgImage: captured.image)
-                    if let data = rep.representation(using: .png, properties: [:]) {
-                        try data.write(to: URL(fileURLWithPath: path))
-                        print("Wrote capture \(path) (\(captured.image.width)×\(captured.image.height))")
-                    }
-                } catch {
-                    print("Capture failed: \(error)")
-                }
-                exit(0)
+        if CommandLine.arguments.contains("--demo-ocr") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                self.coordinator.showDemoOCR()
             }
         }
     }
@@ -85,15 +109,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Setup
 
+    private func setupMainMenu() {
+        // SimpleShot lives in the menu bar, but a minimal app menu is needed
+        // so standard key equivalents such as ⌘, and ⌘Q work when the
+        // status-item menu is closed.
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+
+        let appMenu = NSMenu()
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(openSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.keyEquivalentModifierMask = [.command]
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "Quit SimpleShot",
+            action: #selector(quit),
+            keyEquivalent: "q"
+        )
+        quitItem.keyEquivalentModifierMask = [.command]
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
+    }
+
     func applicationShouldHandleReopen(
         _ sender: NSApplication,
-        hasVisibleWindows flag: Bool
+        hasVisibleWindows _: Bool
     ) -> Bool {
         // The app has no Dock icon or main window, so opening it again while
-        // it is already running otherwise does nothing visible.
-        if !flag {
-            coordinator.showModeBar()
-        }
+        // it is already running otherwise does nothing visible. Always show
+        // (or reposition) the mode bar near the pointer.
+        coordinator.showModeBar()
         return true
     }
 
@@ -129,9 +184,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         settings.$shortcut
             .dropFirst()
+            // @Published emits in willSet, before the new shortcut is stored.
+            // Hop to the main queue so reads/reverts see the committed value.
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] combo in
                 guard let self else { return }
                 let previous = HotKeyManager.shared.current
+                if combo == previous {
+                    self.refreshStatusButton()
+                    return
+                }
                 if HotKeyManager.shared.register(combo) {
                     self.refreshStatusButton()
                 } else {
@@ -139,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if let previous, previous != combo {
                         self.settings.shortcut = previous
                     }
+                    self.refreshStatusButton()
                     self.showShortcutUnavailable(combo)
                 }
             }
@@ -177,6 +240,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         screenshot.target = self
         menu.addItem(screenshot)
 
+        let scroll = NSMenuItem(
+            title: "Scrolling Capture…",
+            action: #selector(scrollingCapture),
+            keyEquivalent: ""
+        )
+        scroll.target = self
+        menu.addItem(scroll)
+
         if coordinator.isRecording {
             let stop = NSMenuItem(
                 title: "Stop Recording",
@@ -193,6 +264,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             video.target = self
             menu.addItem(video)
+
+            let gif = NSMenuItem(
+                title: "Record as GIF…",
+                action: #selector(recordGIF),
+                keyEquivalent: ""
+            )
+            gif.target = self
+            menu.addItem(gif)
         }
 
         menu.addItem(.separator())
@@ -246,11 +325,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.recordVideo()
     }
 
+    @objc private func scrollingCapture() {
+        coordinator.scrollingCapture()
+    }
+
+    @objc private func recordGIF() {
+        coordinator.recordGIF()
+    }
+
     @objc private func stopRecording() {
         coordinator.stopRecording()
     }
 
     @objc private func openSettings() {
+        coordinator.clearPreviousApp()
+        settings.refreshLaunchAtLogin()
         if let settingsWindow {
             NSApp.activate(ignoringOtherApps: true)
             settingsWindow.makeKeyAndOrderFront(nil)

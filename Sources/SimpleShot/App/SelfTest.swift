@@ -1,4 +1,5 @@
 import AppKit
+import SimpleShotKit
 
 // MARK: - Self test
 
@@ -218,6 +219,38 @@ enum SelfTest {
             )
         )
 
+        annotations.append(
+            Annotation(
+                tool: .pen,
+                points: [
+                    CGPoint(x: 60, y: 360),
+                    CGPoint(x: 100, y: 342),
+                    CGPoint(x: 140, y: 372),
+                    CGPoint(x: 180, y: 346),
+                    CGPoint(x: 220, y: 368)
+                ],
+                color: Palette.colors[2],
+                lineWidth: 4.5,
+                sketch: true,
+                sketchSeed: 0xD00D
+            )
+        )
+        annotations.append(
+            Annotation(
+                tool: .highlighter,
+                points: [
+                    CGPoint(x: 350, y: 362),
+                    CGPoint(x: 420, y: 352),
+                    CGPoint(x: 500, y: 366),
+                    CGPoint(x: 570, y: 356)
+                ],
+                color: Palette.colors[2],
+                lineWidth: 8,
+                sketch: true,
+                sketchSeed: 0xBEEF
+            )
+        )
+
         guard let rendered = ImageExporter.render(
             captured: screen,
             scale: scale,
@@ -375,6 +408,33 @@ enum SelfTest {
             name: "handwriting Handlee"
         )
 
+        addText(
+            "Virgil sample",
+            fontSize: 20,
+            color: red,
+            rect: CGRect(x: 300, y: 470, width: 240, height: 52),
+            fontName: "Virgil",
+            name: "handwriting Virgil"
+        )
+
+        addText(
+            "Architects Daughter",
+            fontSize: 18,
+            color: green,
+            rect: CGRect(x: 560, y: 470, width: 260, height: 52),
+            fontName: "Architects Daughter",
+            name: "handwriting Architects Daughter"
+        )
+
+        addText(
+            "Caveat sample",
+            fontSize: 22,
+            color: orange,
+            rect: CGRect(x: 300, y: 540, width: 240, height: 56),
+            fontName: "Caveat",
+            name: "handwriting Caveat"
+        )
+
         // Empty input must not produce an image.
         let empty = TextImageRenderer.makeImage(
             text: "",
@@ -474,7 +534,48 @@ enum SelfTest {
             padding: TextEditorBox.textPadding,
             fontName: "No Such Font"
         )
-        check("unknown font falls back", fallback != nil)
+        let systemFontRender = TextImageRenderer.makeImage(
+            text: "Fallback",
+            fontSize: 16,
+            color: .white,
+            size: CGSize(width: 140, height: 40),
+            padding: TextEditorBox.textPadding,
+            fontName: nil
+        )
+        check(
+            "unknown font falls back",
+            fallback != nil && imageData(fallback) != nil
+                && imageData(fallback) == imageData(systemFontRender)
+        )
+
+        check(
+            "highlighter is translucent",
+            highlighterTranslucencyCheck()
+        )
+        check(
+            "editor color change recolors existing text",
+            editorColorRecolorsExistingTextCheck()
+        )
+        check(
+            "text box right-edge dot is hit at its center",
+            textBoxRightDotHitCheck()
+        )
+        check(
+            "text editor stays inside overlay near bottom edge",
+            textBoxBottomEdgeClampCheck()
+        )
+        check(
+            "redaction re-renders after moving",
+            redactionMoveRegressionCheck()
+        )
+        check(
+            "text box left-edge drag tracks pointer",
+            textBoxResizeRegressionCheck()
+        )
+        check(
+            "palette typing keeps first typed letter",
+            paletteTypingCheck()
+        )
 
         guard let rendered = ImageExporter.render(
             captured: screen,
@@ -529,6 +630,260 @@ enum SelfTest {
             exit(4)
         }
         exit(0)
+    }
+
+
+    /// BUG-001 regression: a moved pixelate redaction must sample the frozen
+    /// capture at its new rectangle, not carry the stale crop from its origin.
+    private static func redactionMoveRegressionCheck() -> Bool {
+        let size = CGSize(width: 200, height: 100)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 200,
+            pixelsHigh: 100,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let graphics = NSGraphicsContext(bitmapImageRep: rep) else { return false }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphics
+        NSColor(srgbRed: 0.9, green: 0.05, blue: 0.05, alpha: 1).setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100)).fill()
+        NSColor(srgbRed: 0.05, green: 0.05, blue: 0.9, alpha: 1).setFill()
+        NSBezierPath(rect: CGRect(x: 100, y: 0, width: 100, height: 100)).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        guard let captured = rep.cgImage else { return false }
+
+        let selection = CGRect(origin: .zero, size: size)
+        let stale = RedactionRenderer.makeImage(
+            captured: captured,
+            scale: 1,
+            selection: selection,
+            localRect: CGRect(x: 10, y: 10, width: 40, height: 40),
+            style: .pixelate
+        )
+        let annotation = Annotation(
+            tool: .redact,
+            points: [CGPoint(x: 110, y: 10), CGPoint(x: 150, y: 50)],
+            color: .black,
+            lineWidth: 1,
+            redactionStyle: .pixelate,
+            redactionImage: stale
+        )
+        guard let rendered = ImageExporter.render(
+            captured: captured,
+            scale: 1,
+            selection: selection,
+            annotations: [annotation]
+        ), let tiff = rendered.tiffRepresentation,
+        let outRep = NSBitmapImageRep(data: tiff),
+        let newPixel = outRep.colorAt(x: 130, y: 30)?.usingColorSpace(.sRGB),
+        let oldPixel = outRep.colorAt(x: 30, y: 30)?.usingColorSpace(.sRGB) else {
+            return false
+        }
+        return newPixel.blueComponent > 0.8 && newPixel.redComponent < 0.2
+            && oldPixel.redComponent > 0.8 && oldPixel.blueComponent < 0.2
+    }
+
+    /// BUG-006 regression: highlighter strokes must use their alpha color
+    /// rather than the opaque annotation color.
+    private static func highlighterTranslucencyCheck() -> Bool {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 40,
+            pixelsHigh: 40,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let graphics = NSGraphicsContext(bitmapImageRep: rep) else { return false }
+        rep.size = NSSize(width: 40, height: 40)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphics
+        NSColor(srgbRed: 0.2, green: 0.2, blue: 0.2, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 40, height: 40).fill()
+        let annotation = Annotation(
+            tool: .highlighter,
+            points: [CGPoint(x: 5, y: 20), CGPoint(x: 35, y: 20)],
+            color: Palette.colors[0],
+            lineWidth: 8
+        )
+        AnnotationRenderer.draw(annotation)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let pixel = rep.colorAt(x: 20, y: 20)?.usingColorSpace(.sRGB) else {
+            return false
+        }
+        // 32% red over 0.2 gray is about (0.456, 0.222, 0.210); the opaque
+        // palette color is (1.0, 0.27, 0.23).
+        return pixel.redComponent > 0.30 && pixel.redComponent < 0.75
+            && pixel.greenComponent > 0.12 && pixel.greenComponent < 0.45
+            && pixel.blueComponent > 0.12 && pixel.blueComponent < 0.45
+    }
+
+    /// BUG-008 regression: changing editor text color must recolor text that
+    /// is already in the text view as well as future typing.
+    private static func editorColorRecolorsExistingTextCheck() -> Bool {
+        let box = TextEditorBox(textColor: .white, fontSize: 16)
+        box.textView.string = "Hello"
+        box.textColor = NSColor(srgbRed: 0.04, green: 0.52, blue: 1.0, alpha: 1)
+        guard let color = box.textView.textStorage?.attribute(
+            .foregroundColor,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSColor, let srgb = color.usingColorSpace(.sRGB) else {
+            return false
+        }
+        return abs(srgb.redComponent - 0.04) < 0.05
+            && abs(srgb.blueComponent - 1.0) < 0.05
+    }
+
+    /// BUG-009 regression: clicking the exact center of the right resize dot
+    /// (on the box's maxX boundary) must hit the text editor.
+    private static func textBoxRightDotHitCheck() -> Bool {
+        final class FlippedView: NSView {
+            override var isFlipped: Bool { true }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let container = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = container
+        let box = TextEditorBox(textColor: .white, fontSize: 16)
+        box.frame = CGRect(x: 100, y: 100, width: 220, height: 44)
+        container.addSubview(box)
+        // hitTest receives the point in the superview coordinate system.
+        let hit = box.hitTest(NSPoint(x: 320, y: 122))
+        return hit === box
+    }
+
+    /// BUG-016 regression: growing a text box near the bottom of the overlay
+    /// must keep its frame inside the overlay bounds.
+    private static func textBoxBottomEdgeClampCheck() -> Bool {
+        final class FlippedView: NSView {
+            override var isFlipped: Bool { true }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let container = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = container
+        let box = TextEditorBox(textColor: .white, fontSize: 16)
+        box.frame = CGRect(x: 100, y: 340, width: 220, height: 44)
+        container.addSubview(box)
+        box.textView.string = (1...10).map { "Line \($0)" }.joined(separator: "\n")
+        box.growHeightIfNeeded()
+        return box.frame.height > 44
+            && box.frame.maxY <= 392.01
+            && box.frame.minY >= 8
+    }
+
+    /// BUG-002 regression: dragging the text box's left resize dot must keep
+    /// tracking the pointer instead of stalling as the box origin moves.
+    private static func textBoxResizeRegressionCheck() -> Bool {
+        final class FlippedView: NSView {
+            override var isFlipped: Bool { true }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let container = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = container
+        container.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+
+        let box = TextEditorBox(textColor: .white, fontSize: 16)
+        box.frame = CGRect(x: 100, y: 100, width: 220, height: 44)
+        container.addSubview(box)
+
+        func event(_ type: NSEvent.EventType, at superPoint: CGPoint) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type,
+                location: container.convert(superPoint, to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        }
+
+        guard let down = event(.leftMouseDown, at: CGPoint(x: 100, y: 122)) else {
+            return false
+        }
+        box.mouseDown(with: down)
+        for x in stride(from: 95.58, through: 40.0, by: -5.0) {
+            guard let drag = event(.leftMouseDragged, at: CGPoint(x: x, y: 122)) else {
+                return false
+            }
+            box.mouseDragged(with: drag)
+        }
+        let expectedFrame = CGRect(x: 40, y: 100, width: 280, height: 44)
+        return abs(box.frame.minX - expectedFrame.minX) < 1.5
+            && abs(box.frame.width - expectedFrame.width) < 1.5
+    }
+
+    /// Regression: typing letters in the command palette must accumulate the
+    /// query ("gif") instead of focusing the search field with select-all and
+    /// replacing the first character. Space starts an empty search.
+    private static func paletteTypingCheck() -> Bool {
+        MainActor.assumeIsolated {
+            func key(_ code: UInt16, _ chars: String = "") -> NSEvent? {
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: 0,
+                    context: nil,
+                    characters: chars,
+                    charactersIgnoringModifiers: chars,
+                    isARepeat: false,
+                    keyCode: code
+                )
+            }
+            let model = CommandPaletteModel(shortcut: "⌥⇧S")
+            var cancelled = false
+            model.onCancel = { cancelled = true }
+            guard let g = key(5, "g"), let i = key(34, "i"), let f = key(3, "f"),
+                  let esc = key(53) else { return false }
+            _ = model.handleKey(g)
+            _ = model.handleKey(i)
+            _ = model.handleKey(f)
+            let typed = model.query == "gif"
+                && model.filteredCommands.map(\.title) == ["GIF capture"]
+            _ = model.handleKey(esc)
+            let cleared = model.query.isEmpty
+                && model.filteredCommands.count == 6
+                && !cancelled
+            _ = model.handleKey(esc)
+            let closed = cancelled
+
+            let spaceModel = CommandPaletteModel(shortcut: "⌥⇧S")
+            guard let space = key(49, " ") else { return false }
+            _ = spaceModel.handleKey(space)
+            let spaceOK = spaceModel.query.isEmpty
+                && spaceModel.isSearching
+                && spaceModel.filteredCommands.count == 6
+            return typed && cleared && closed && spaceOK
+        }
     }
 
     private static func textTestBackground(size: CGSize, scale: CGFloat) -> CGImage? {
@@ -594,37 +949,3 @@ enum SelfTest {
         return color.alphaComponent < 0.01
     }
 }
-
-// MARK: - Entry point
-
-FontRegistrar.registerAll()
-
-if let exportIndex = CommandLine.arguments.firstIndex(of: "--selftest-export"),
-   CommandLine.arguments.indices.contains(exportIndex + 1) {
-    _ = NSApplication.shared
-    SelfTest.run(path: CommandLine.arguments[exportIndex + 1])
-}
-
-if let textIndex = CommandLine.arguments.firstIndex(of: "--selftest-text"),
-   CommandLine.arguments.indices.contains(textIndex + 1) {
-    _ = NSApplication.shared
-    SelfTest.runText(path: CommandLine.arguments[textIndex + 1])
-}
-
-if let sheetIndex = CommandLine.arguments.firstIndex(of: "--style-sheet"),
-   CommandLine.arguments.indices.contains(sheetIndex + 1) {
-    _ = NSApplication.shared
-    exit(StyleSheetRenderer.make(path: CommandLine.arguments[sheetIndex + 1]) ? 0 : 1)
-}
-
-if let sketchIndex = CommandLine.arguments.firstIndex(of: "--selftest-sketch"),
-   CommandLine.arguments.indices.contains(sketchIndex + 1) {
-    _ = NSApplication.shared
-    SelfTest.runSketch(path: CommandLine.arguments[sketchIndex + 1])
-}
-
-let app = NSApplication.shared
-let delegate = MainActor.assumeIsolated { AppDelegate() }
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()

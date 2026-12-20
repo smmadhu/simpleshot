@@ -1,7 +1,7 @@
 # SimpleShot
 
 A deliberately small macOS screenshot and screen-recording tool. No account, no
-upgrade banner, no floating widget — just a shortcut, a tiny mode bar, a
+upgrade banner, no floating widget — just a shortcut, a command palette, a
 selection, and your image on the clipboard.
 
 ![SimpleShot overlay](docs/overlay.jpg)
@@ -9,7 +9,10 @@ selection, and your image on the clipboard.
 ## Features
 
 - **Global shortcut** (default `⌥⇧S`) that can be changed in Settings.
-- A compact **Screenshot / Video** bar appears near the pointer.
+- A compact **command palette** appears near the pointer with six actions:
+  **Screenshot capture**, **Video capture**, **GIF capture**, **OCR**,
+  **Scroll capture**, and **Settings**. Type to search, use ↑/↓ + Return, or
+  click a row. Esc clears search, then closes it.
 - Frozen-screen region selection with resize handles and drag-to-move.
 - **Window hover:** the window under the pointer is highlighted; click to capture
   the whole window, or drag to select a region.
@@ -46,17 +49,49 @@ selection, and your image on the clipboard.
   or the regular system font. Patrick Hand, Virgil, Architects Daughter,
   Handlee, and Caveat are bundled OFL fonts in `Resources/Fonts`; see
   `Resources/Fonts/LICENSES.md`.
-- **Return**, **⌘C**, the checkmark, or a double-click copies the annotated image
-  to the clipboard at native Retina resolution.
+- **Return**, **⌘C**, or the checkmark copies the annotated image to the
+  clipboard at native Retina resolution. Double-clicking empty space or
+  finishing text editing by clicking outside does not copy or close the
+  overlay; while editing text, the first **Copy** click finishes the edit.
 - **Esc** cancels at any point.
 - Region video recording to the save folder, `~/Desktop` by default (H.264
   MP4), with a small stop pill and a link to reveal the file. The recording is
   also put on the clipboard as a file URL.
+- **GIF capture:** choose **GIF capture** in the palette (or use **Record as
+  GIF…** in the menu bar). Select an area/window, interact while it records,
+  then stop with the pill, **Stop Recording**, or the global shortcut.
+  Frames are appended to the GIF file as they arrive (no all-frames-in-memory
+  buffer). The pill shows elapsed / limit time (for example `0:32 / 0:45`) and
+  recording stops automatically at 45 s with the saved-file toast. The
+  animated GIF is saved as `Recording <date>.gif` in the save folder, its file
+  URL is copied to the clipboard, and a toast links to it. Uses the GIF
+  frame-rate setting (10 or 15 fps), honors the video cursor toggle, and scales
+  down large regions to a 960 px maximum dimension.
+- **Scroll capture:** choose **Scroll capture** in the palette (or use
+  **Scrolling Capture…** in the menu bar), select the area/window, then scroll
+  the content down or up while the floating pill captures overlapping frames
+  and stitches new rows.
+  The floating pill appears near the selected area rather than at the top of
+  the screen. **Finish** copies the stitched PNG to the clipboard (and shows
+  its pixel size); **Cancel** discards it. Vertical scrolling is supported;
+  keep the scrolling content inside the selected region and avoid moving the
+  selection.
+- **Copy text (OCR):** choose **OCR** in the palette and drag an area — it
+  OCRs and copies as soon as the selection is made. OCR reads both text and
+  QR codes / barcodes (Code 128, EAN, PDF417, Aztec, Data Matrix, etc.) with
+  Apple's on-device Vision framework. A toast previews what was copied
+  (`Copied 3 lines: “Invoice #42…”`, `Copied code: “https://…”`). Settings →
+  **OCR → Keep line breaks when copying text** chooses newline-separated lines
+  or space-joined text. OCR mode shows only a compact status pill near the
+  selection (`Reading text…`, or `No text found · drag a new area`) with a
+  Cancel button; the annotation toolbar is never shown in OCR mode. No
+  account, network, or extra permission is needed.
 - **Save image (⌘S):** writes the annotated screenshot as a timestamped PNG to
   the same save folder (`~/Desktop` by default).
 - Menu-bar only: no Dock icon, no main window.
-- Settings for shortcut, copy sound, cursor inclusion, video frame rate, the
-  save folder for recordings and images, and launch at login.
+- Settings for shortcut, copy sound, cursor inclusion, video frame rate, GIF
+  frame rate, OCR line-break handling, the save folder for recordings and
+  images, and launch at login.
 
 ## Reference sheets
 
@@ -88,12 +123,20 @@ empty input, and transparent backgrounds.
 ## Build and run
 
 ```sh
-./scripts/build.sh
-open build/SimpleShot.app
+./build.sh --open
 ```
 
-The app is ad-hoc signed so it can run locally. `scripts/build.sh` also
-generates the app icon on first build.
+This builds and installs `~/Applications/SimpleShot.app` (or use `./build.sh`
+without `--open` to install only, and `--debug` for a debug build). Build
+products live in `~/Library/Developer/SimpleShot`, outside the repo. The app
+is signed with your Apple Development certificate when available, otherwise
+ad-hoc; `build.sh` also generates the app icon on first build.
+
+Unit tests for the pure logic in `SimpleShotKit`:
+
+```sh
+swift test --scratch-path ~/Library/Developer/SimpleShot/test-build
+```
 
 ### First run: Screen Recording permission
 
@@ -117,12 +160,18 @@ The menu-bar menu also has **Enable Screen Recording…** when access is missing
 
 SimpleShot has no Dock icon or main window. After launching, it lives in the
 menu bar (camera icon — on notched Macs it can be hidden by the notch). Press
-the shortcut, or open the app again while it is running, to show the
-Screenshot / Video bar.
+the shortcut, or open the app again while it is running, to show the command
+palette.
 
 1. Press `⌥⇧S` (or your shortcut).
-2. Choose **Screenshot** or **Video**.
-3. Hover a window and click to capture it, or drag an area.
+2. Use the command palette:
+   - Use ↑/↓ and Return, or click a row.
+   - Type letters (or press `/` / click the search field) to filter commands.
+   - **Screenshot capture**, **Video capture**, **GIF capture**, **OCR**,
+     **Scroll capture**, **Settings**. Esc clears search first, then closes
+     the palette.
+3. For Screenshot capture, hover a window and click to capture it, or drag
+   an area.
    - Drag inside the selection to move it; drag a handle to resize it.
    - A magnifier appears while dragging for pixel-precise edges.
 4. Pick a tool, color, and width, then draw inside the selection.
@@ -142,7 +191,8 @@ Screenshot / Video bar.
      Double-click text to edit it; press **Delete** to remove the selected
      annotation.
 5. Press **Return** / **⌘C** / the **Copy** button to copy the screenshot, or
-   **Record** to start a video. Press **Esc** to cancel.
+   **Record** to start a video/GIF, or **Capture** in scrolling mode. Press
+   **Esc** to cancel.
 
 While waiting for a selection, a small hint follows the cursor:
 `Drag to select an area · or click a window · esc`. Over a window it changes to
@@ -150,9 +200,11 @@ While waiting for a selection, a small hint follows the cursor:
 you are looking instead of at the top of the screen.
 
 Screenshots are copied as PNG (and TIFF for older apps). Videos are saved to
-the save folder as `Recording <date>.mp4` (`~/Desktop` by default) and the file
-URL is copied to the clipboard. **⌘S** instead writes the annotated screenshot
-to the same folder as `SimpleShot <date>.png`.
+the save folder as `Recording <date>.mp4` (`~/Desktop` by default) and GIFs as
+`Recording <date>.gif`; in both cases the file URL is copied to the clipboard.
+**⌘S** instead writes the annotated screenshot to the same folder as
+`SimpleShot <date>.png`. Scrolling capture and OCR copy directly to the
+clipboard.
 
 ### Keyboard shortcuts in the overlay
 
@@ -186,33 +238,37 @@ fonts are referenced by name only and are not redistributed.
 ## Project layout
 
 ```
+Sources/SimpleShotKit/       Pure logic with no UI (SaveLocation, OCR TextRecognizer,
+                             Video/GIF naming, scrolling stitcher, GIF encoder)
+Tests/SimpleShotKitTests/    Swift Testing unit tests for SimpleShotKit
 Sources/SimpleShot/
-  main.swift                 App entry point
-  AppDelegate.swift          Menu-bar item, menu, settings window
-  Settings.swift             Key combo model, palette, persisted settings
-  HotKeyManager.swift        Carbon global hotkey
-  ScreenPermission.swift     Screen Recording permission flow
-  CaptureService.swift       ScreenCaptureKit screenshot capture
-  CaptureCoordinator.swift   Wires hotkey → mode bar → overlay → clipboard/video
-  ModeBar.swift              Screenshot / Video popover
-  OverlayController.swift    Full-screen frozen capture window
-  OverlayView.swift          Selection, handles, annotations, keyboard handling
-  Annotation.swift           Annotation model, renderer, image export
-  Redaction.swift            Core Image blur/pixelate redaction renderer
-  TextEditorBox.swift        Transparent text box with resize handle
-  TextImageRenderer.swift    Rotatable text rendering
-  ToolbarView.swift          SwiftUI annotation toolbar
-  Toast.swift                "Copied" toast and recording pill
-  VideoRecorder.swift        SCStream + AVAssetWriter region recording
-  SettingsView.swift         SwiftUI settings + shortcut recorder
-  Demo.swift                 Synthetic desktop for previews/self-tests
+  App/                       SimpleShotApp entry point, AppDelegate, SelfTest
+  Capture/                   Screen capture service, coordinator, overlay window/view,
+                             command palette, scrolling capture, cursor hint
+  Annotations/               Annotation model, renderer, image exporter, redaction,
+                             text editor/rendering, toolbar, sketch fonts, style sheet
+  Recording/                 VideoRecorder (MP4) and GifRecorder (animated GIF)
+  Settings/                  Key combo, SettingsStore, SettingsView
+  System/                    Carbon global hotkey, Screen Recording permission
+  UI/                        Theme/palette, toast and recording pill
+  Support/                   Demo desktop image for previews and self-tests
 Resources/Info.plist         App bundle metadata (LSUIElement)
-scripts/build.sh             Build + assemble + ad-hoc sign the .app
-scripts/make_icon.swift      Programmatic app icon generator
+Resources/Fonts/             Bundled OFL handwriting fonts and licenses
+build.sh                     Build + assemble + sign + install to ~/Applications
+tools/make_icon.swift        Programmatic app icon generator
+tools/handwriting_samples.swift  Handwriting font comparison renderer
 ```
 
 ## Notes and limitations
 
+- Scrolling capture stitches vertical scrolls (down or up). Horizontal
+  scrolling and auto-scrolling the content are not implemented; you scroll the
+  window yourself while the pill captures frames.
+- GIF recording saves as `Recording <date>.gif`, streams frames to disk, uses
+  10/15 fps, shows `elapsed / 0:45` in the pill, auto-stops at 45 s, and scales
+  large regions to at most 960 px on the longest side.
+- The global capture hotkey remains shown in the palette chip and Settings;
+  palette rows are run by click, arrow keys + Return, or search + Return.
 - Captures the display under the pointer; multi-display selection across screens
   is not supported yet.
 - Video recording has no audio track. Add a microphone/system-audio stream if

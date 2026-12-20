@@ -4,3 +4,9 @@ build/
 Resources/AppIcon.icns
 # local-only scratch, references, and test tools
 local/
+
+# local QA artifacts, agent skills, and working notes
+.opencode/
+.claude/
+docs/qa/
+docs/user-stories.md

@@ -39,6 +39,14 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
         didSet {
             textView.textColor = textColor
             textView.typingAttributes[.foregroundColor] = textColor
+            if let storage = textView.textStorage, storage.length > 0 {
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: textColor,
+                    range: NSRange(location: 0, length: storage.length)
+                )
+            }
+            textView.needsDisplay = true
             needsDisplay = true
         }
     }
@@ -116,8 +124,30 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
         if needed > frame.height {
             frame.size.height = needed
             updateTextViewFrame()
+            clampToSuperview()
             needsDisplay = true
         }
+    }
+
+    /// Keeps the editor box inside the overlay with a small margin so its
+    /// controls remain reachable after it grows or is resized near an edge.
+    private func clampToSuperview() {
+        guard let superBounds = superview?.bounds else { return }
+        let margin: CGFloat = 8
+        if frame.width > superBounds.width - margin * 2 {
+            frame.size.width = max(90, superBounds.width - margin * 2)
+        }
+        if frame.height > superBounds.height - margin * 2 {
+            frame.size.height = max(40, superBounds.height - margin * 2)
+        }
+        if frame.maxX > superBounds.width - margin {
+            frame.origin.x = max(margin, superBounds.width - margin - frame.width)
+        }
+        if frame.maxY > superBounds.height - margin {
+            frame.origin.y = max(margin, superBounds.height - margin - frame.height)
+        }
+        if frame.minX < margin { frame.origin.x = margin }
+        if frame.minY < margin { frame.origin.y = margin }
     }
 
     private func updateTextViewFrame() {
@@ -156,10 +186,26 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if edge(at: point) != nil {
+        // NSView.hitTest receives the point in the superview's coordinate
+        // system; convert it before checking the resize-dot hit rects so the
+        // full dot (including its outer half at maxX/maxY) stays grabbable.
+        let local = superview.map { convert(point, from: $0) } ?? point
+        if edge(at: local) != nil {
             return self
         }
         return super.hitTest(point)
+    }
+
+    /// Cursor for a point in the superview's coordinate system when it is
+    /// over one of the four resize dots.
+    func resizeCursor(at pointInSuperview: CGPoint) -> NSCursor? {
+        guard let superview else { return nil }
+        let local = convert(pointInSuperview, from: superview)
+        guard let edge = edge(at: local) else { return nil }
+        switch edge {
+        case .left, .right: return .resizeLeftRight
+        case .top, .bottom: return .resizeUpDown
+        }
     }
 
     override func resetCursorRects() {
@@ -181,7 +227,9 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
         if let edge = edge(at: point) {
             resizingEdge = edge
             resizeStartFrame = frame
-            resizeStartPoint = point
+            // Measure the drag in the (stationary) superview so a moving
+            // left/top edge does not feed back into the delta.
+            resizeStartPoint = superview?.convert(event.locationInWindow, from: nil) ?? point
             return
         }
         super.mouseDown(with: event)
@@ -193,12 +241,15 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
             return
         }
 
-        let point = convert(event.locationInWindow, from: nil)
+        let point = superview?.convert(event.locationInWindow, from: nil)
+            ?? convert(event.locationInWindow, from: nil)
         let dx = point.x - resizeStartPoint.x
         let dy = point.y - resizeStartPoint.y
         let minimumWidth: CGFloat = 90
         let minimumHeight: CGFloat = 40
 
+        let superBounds = superview?.bounds
+        let margin: CGFloat = 8
         var newFrame = resizeStartFrame
         switch edge {
         case .left:
@@ -219,6 +270,30 @@ final class TextEditorBox: NSView, NSTextViewDelegate {
             newFrame.size.height = resizeStartFrame.maxY - newMinY
         case .bottom:
             newFrame.size.height = max(minimumHeight, resizeStartFrame.height + dy)
+        }
+        if let superBounds {
+            if newFrame.minX < margin {
+                let maxX = newFrame.maxX
+                newFrame.origin.x = margin
+                newFrame.size.width = max(0, maxX - margin)
+            }
+            if newFrame.minY < margin {
+                let maxY = newFrame.maxY
+                newFrame.origin.y = margin
+                newFrame.size.height = max(0, maxY - margin)
+            }
+            if newFrame.maxX > superBounds.width - margin {
+                newFrame.size.width = max(
+                    minimumWidth,
+                    superBounds.width - margin - newFrame.minX
+                )
+            }
+            if newFrame.maxY > superBounds.height - margin {
+                newFrame.size.height = max(
+                    minimumHeight,
+                    superBounds.height - margin - newFrame.minY
+                )
+            }
         }
 
         frame = newFrame

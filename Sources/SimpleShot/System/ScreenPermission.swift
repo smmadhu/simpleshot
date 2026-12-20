@@ -29,7 +29,7 @@ enum ScreenPermission {
         alert.alertStyle = .warning
         alert.messageText = "SimpleShot needs Screen Recording access"
         alert.informativeText = """
-        Open System Settings → Privacy & Security → Screen Recording and turn on SimpleShot.
+        Open System Settings → Privacy & Security → Screen & System Audio Recording (called Screen Recording on older macOS) and turn on SimpleShot.
 
         macOS may ask you to quit and reopen SimpleShot after you grant access.
         """

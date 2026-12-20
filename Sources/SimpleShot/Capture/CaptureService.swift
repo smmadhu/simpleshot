@@ -76,6 +76,29 @@ enum CaptureService {
         )
     }
 
+    /// Captures one region of a display and returns just those pixels.
+    static func captureRegion(
+        screen: NSScreen,
+        rect: CGRect,
+        includeCursor: Bool
+    ) async throws -> CGImage {
+        let captured = try await capture(screen: screen, includeCursor: includeCursor)
+        let scale = captured.scale
+        let pixelWidth = Int((rect.width * scale).rounded())
+        let pixelHeight = Int((rect.height * scale).rounded())
+        guard pixelWidth > 0, pixelHeight > 0 else { throw CaptureError.badImage }
+        let cropRect = CGRect(
+            x: (rect.minX * scale).rounded(),
+            y: (rect.minY * scale).rounded(),
+            width: CGFloat(pixelWidth),
+            height: CGFloat(pixelHeight)
+        ).integral
+        guard let cropped = captured.image.cropping(to: cropRect) else {
+            throw CaptureError.badImage
+        }
+        return cropped
+    }
+
     /// Snapshot of the windows currently on screen, in front-to-back order.
     /// Used only to highlight a window under the pointer; the pixels come from
     /// the frozen screen capture.

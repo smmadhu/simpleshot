@@ -2,7 +2,10 @@ import AppKit
 
 enum OverlayMode {
     case screenshot
+    case ocr
     case video
+    case gif
+    case scroll
 }
 
 @MainActor

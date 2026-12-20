@@ -1,4 +1,5 @@
 import AppKit
+import SimpleShotKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -14,7 +15,7 @@ struct SettingsView: View {
             } header: {
                 Text("Shortcut")
             } footer: {
-                Text("Press the shortcut anywhere to show the Screenshot / Video bar.")
+                Text("Press the shortcut anywhere to show the command palette.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -43,12 +44,23 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("OCR") {
+                Toggle("Keep line breaks when copying text", isOn: $store.ocrKeepLineBreaks)
+                Text("Turn off to join recognized lines and code payloads with spaces.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Video") {
                 Picker("Frame rate", selection: $store.videoFPS) {
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
                 }
                 Toggle("Include the mouse cursor", isOn: $store.videoCursor)
+                Picker("GIF frame rate", selection: $store.gifFPS) {
+                    Text("10 fps").tag(10)
+                    Text("15 fps").tag(15)
+                }
             }
 
             Section("Saving") {
@@ -78,11 +90,10 @@ struct SettingsView: View {
     }
 
     private var displayPath: String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if store.saveFolder.hasPrefix(home) {
-            return "~" + store.saveFolder.dropFirst(home.count)
-        }
-        return store.saveFolder
+        SaveLocation.displayPath(
+            store.saveFolder,
+            home: FileManager.default.homeDirectoryForCurrentUser.path
+        )
     }
 
     private func chooseFolder() {
@@ -128,9 +139,13 @@ final class ShortcutRecorderNSView: NSView {
     var onChange: ((KeyCombo) -> Void)?
 
     private var isRecording = false {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            if isRecording { sawKeyWhileRecording = false }
+        }
     }
     private var wantsFocus = false
+    private var sawKeyWhileRecording = false
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: 154, height: 28)
@@ -161,6 +176,7 @@ final class ShortcutRecorderNSView: NSView {
             super.keyDown(with: event)
             return
         }
+        sawKeyWhileRecording = true
 
         if event.keyCode == 53 { // esc
             window?.makeFirstResponder(nil)
@@ -169,12 +185,30 @@ final class ShortcutRecorderNSView: NSView {
 
         guard let newCombo = KeyCombo(event: event) else {
             NSSound.beep()
+            sawKeyWhileRecording = false
             return
         }
 
         combo = newCombo
         onChange?(newCombo)
         window?.makeFirstResponder(nil)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard isRecording else {
+            super.flagsChanged(with: event)
+            return
+        }
+        // A real bare-modifier press is delivered as flagsChanged rather
+        // than keyDown. Beep once when the modifier chord ends without a
+        // non-modifier key, while staying in recording mode. Ignore Caps
+        // Lock/Fn in the modifier check so they don't suppress rejection.
+        let modifiers = event.modifierFlags.intersection([
+            .command, .option, .control, .shift
+        ])
+        if modifiers.isEmpty, !sawKeyWhileRecording {
+            NSSound.beep()
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
