@@ -29,7 +29,7 @@ final class CaptureToolbarModel: ObservableObject {
     @Published var textFontSize: CGFloat = 16
     /// Font size of the selected text annotation, if one is selected.
     @Published var selectedTextSize: CGFloat? = nil
-    @Published var sketchEnabled: Bool = false
+    @Published var sketchEnabled: Bool = true
 
     var onAction: ((ToolbarAction) -> Void)?
     var onLayoutChange: (() -> Void)?

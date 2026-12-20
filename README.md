@@ -6,7 +6,7 @@ selection, and your image on the clipboard.
 
 ![SimpleShot demo](docs/demo.gif)
 
-*Select, annotate, and copy — shown on the built-in synthetic demo desktop (`--demo-overlay`).*
+*Command palette, Virgil sketch annotations, OCR, and GIF recording (with the 45 s limit) — shown on the built-in synthetic demo desktop.*
 
 | Command palette | OCR mode | Selection & annotations |
 | --- | --- | --- |
@@ -44,13 +44,14 @@ selection, and your image on the clipboard.
   text annotation to edit it; press Delete to remove the selected annotation.
 - **Redaction:** drag a rectangle with the redaction tool; choose blur,
   pixelate, or solid black. Redactions cover earlier annotations too.
-- **Optional sketch mode:** rough hand-drawn strokes, open arrowheads, light
-  hachure fills, and a handwritten font for text. Toggle the scribble button
-  in the annotation bar or in Settings.
+- **Sketch mode (on by default):** rough hand-drawn strokes, open arrowheads,
+  light hachure fills, and a handwritten font for text, using Virgil (the
+  Excalidraw handwriting) and Medium roughness out of the box. Toggle the
+  scribble button in the annotation bar or in Settings.
 - **Roughness levels:** Light (single thin stroke, close to Excalidraw's
-  look), Medium (double stroke), and Heavy (loose double stroke). Pick one in
-  Settings → Style.
-- **Handwriting picker:** Patrick Hand (default), Virgil (the Excalidraw font),
+  look), Medium (double stroke, default), and Heavy (loose double stroke).
+  Pick one in Settings → Style.
+- **Handwriting picker:** Virgil (the Excalidraw font, default), Patrick Hand,
   Architects Daughter, Handlee, Caveat, Chalkboard SE, Noteworthy, Marker Felt,
   or the regular system font. Patrick Hand, Virgil, Architects Daughter,
   Handlee, and Caveat are bundled OFL fonts in `Resources/Fonts`; see

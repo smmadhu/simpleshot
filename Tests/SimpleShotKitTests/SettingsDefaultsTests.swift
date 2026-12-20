@@ -11,9 +11,9 @@ struct SettingsDefaultsTests {
         #expect(SettingsDefaults.videoFPS == 30)
         #expect(SettingsDefaults.gifFPS == 10)
         #expect(SettingsDefaults.ocrKeepLineBreaks == true)
-        #expect(SettingsDefaults.sketchEnabled == false)
-        #expect(SettingsDefaults.sketchFontName == "Patrick Hand")
-        #expect(SettingsDefaults.sketchRoughness == "light")
+        #expect(SettingsDefaults.sketchEnabled == true)
+        #expect(SettingsDefaults.sketchFontName == "Virgil")
+        #expect(SettingsDefaults.sketchRoughness == "medium")
     }
 
     @Test func saveFolderResolutionAndLegacyMigration() {

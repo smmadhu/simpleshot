@@ -153,7 +153,7 @@ struct Annotation: Identifiable {
     /// Optional midpoint the arrow/line curve passes through.
     var arrowBend: CGPoint? = nil
     var sketch: Bool = false
-    var sketchRoughness: SketchRoughness = .light
+    var sketchRoughness: SketchRoughness = .medium
     var sketchSeed: UInt64 = 0
     var arrowhead: ArrowheadStyle = .open
     var fontName: String? = nil
