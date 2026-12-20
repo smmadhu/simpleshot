@@ -139,7 +139,9 @@ private struct RecordingPillView: View {
                 Text(timerText(elapsed: context.date.timeIntervalSince(startDate)))
                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.92))
-                    .frame(minWidth: limit == nil ? 42 : 84, alignment: .leading)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: timerMinimumWidth, alignment: .leading)
             }
 
             Rectangle()
@@ -176,12 +178,21 @@ private struct RecordingPillView: View {
     private func timerText(elapsed: TimeInterval) -> String {
         RecordingPillClock.display(elapsed: elapsed, limit: limit)
     }
+
+    private var timerMinimumWidth: CGFloat {
+        let sample = RecordingPillClock.widthReferenceText(limit: limit)
+        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .medium)
+        let measured = ceil((sample as NSString).size(withAttributes: [.font: font]).width)
+        let minimum: CGFloat = limit == nil ? 42 : 84
+        return max(minimum, measured + 8)
+    }
 }
 
 @MainActor
 final class RecordingPillController {
     private let panel: NSPanel
     private let screen: NSScreen
+    private let hosting: NSHostingView<RecordingPillView>
 
     init(
         screen: NSScreen,
@@ -195,6 +206,7 @@ final class RecordingPillController {
         let hosting = NSHostingView(rootView: view)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = .clear
+        self.hosting = hosting
 
         let size = hosting.fittingSize
         panel = NSPanel(
@@ -215,6 +227,13 @@ final class RecordingPillController {
     }
 
     func show() {
+        // Re-measure after layout so the full elapsed / limit text fits.
+        hosting.layoutSubtreeIfNeeded()
+        let fitting = hosting.fittingSize
+        if fitting.width > 1, fitting.height > 1 {
+            panel.setContentSize(fitting)
+        }
+
         let visible = screen.visibleFrame
         let size = panel.frame.size
         panel.setFrameOrigin(

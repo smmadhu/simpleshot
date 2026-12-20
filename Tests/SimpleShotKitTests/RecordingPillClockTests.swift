@@ -24,4 +24,11 @@ struct RecordingPillClockTests {
         #expect(RecordingPillClock.timeString(from: .nan) == "0:00")
         #expect(RecordingPillClock.timeString(from: .infinity) == "0:00")
     }
+
+    @Test func widthReferenceTextCoversFullLimitString() {
+        #expect(RecordingPillClock.widthReferenceText(limit: 45) == "0:45 / 0:45")
+        #expect(RecordingPillClock.widthReferenceText(limit: 3661) == "61:01 / 61:01")
+        #expect(RecordingPillClock.widthReferenceText(limit: nil) == "59:59")
+        #expect(RecordingPillClock.widthReferenceText(limit: 45).count == 11)
+    }
 }
