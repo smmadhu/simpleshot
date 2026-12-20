@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let settings = SettingsStore.shared
     private let coordinator = CaptureCoordinator.shared
+    private static let feedbackURL = URL(
+        string: "https://docs.google.com/forms/d/e/1FAIpQLSdwcOCSL-W5x1R8MqnzXCi0EBNMNp3D8rUO5OUZZDWgNGUNrQ/viewform?usp=publish-editor"
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // CLI capture self-test: run before any menu-bar/hotkey/onboarding
@@ -295,6 +298,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let feedbackItem = NSMenuItem(
+            title: "Send Feedback…",
+            action: #selector(openFeedback),
+            keyEquivalent: ""
+        )
+        feedbackItem.target = self
+        menu.addItem(feedbackItem)
+
         let about = NSMenuItem(
             title: "About SimpleShot",
             action: #selector(showAbout),
@@ -357,6 +368,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openFeedback() {
+        guard let url = Self.feedbackURL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func openScreenPermission() {

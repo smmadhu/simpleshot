@@ -15,6 +15,8 @@ selection, and your image on the clipboard.
 ## Features
 
 - **Global shortcut** (default `⌥⇧S`) that can be changed in Settings.
+- **Send Feedback…** in the menu-bar menu (after Settings) opens a short Google
+  Form in your default browser.
 - A compact **command palette** appears near the pointer with six actions:
   **Screenshot capture**, **Video capture**, **GIF capture**, **OCR**,
   **Scroll capture**, and **Settings**. Type to search, use ↑/↓ + Return, or
