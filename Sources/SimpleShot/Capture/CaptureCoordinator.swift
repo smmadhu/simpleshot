@@ -500,24 +500,27 @@ final class CaptureCoordinator {
         scrollPill?.close()
         scrollPill = nil
 
-        guard let cgImage = session.finish() else {
-            NSSound.beep()
-            return
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let cgImage = await session.finishAsync() else {
+                NSSound.beep()
+                return
+            }
+            let image = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
+            )
+            ImageExporter.copyToPasteboard(image)
+            if self.settings.copySound {
+                NSSound(named: NSSound.Name("Glass"))?.play()
+            }
+            ToastController.shared.show(
+                icon: "arrow.up.and.down",
+                tint: Color(red: 0.16, green: 0.42, blue: 0.95),
+                message: "Scrolling capture copied (\(cgImage.width) × \(cgImage.height))",
+                on: self.screenUnderMouse()
+            )
         }
-        let image = NSImage(
-            cgImage: cgImage,
-            size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-        )
-        ImageExporter.copyToPasteboard(image)
-        if settings.copySound {
-            NSSound(named: NSSound.Name("Glass"))?.play()
-        }
-        ToastController.shared.show(
-            icon: "arrow.up.and.down",
-            tint: Color(red: 0.16, green: 0.42, blue: 0.95),
-            message: "Scrolling capture copied (\(cgImage.width) × \(cgImage.height))",
-            on: screenUnderMouse()
-        )
     }
 
     private func cancelScrollingCapture() {

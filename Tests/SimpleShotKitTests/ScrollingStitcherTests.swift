@@ -179,4 +179,66 @@ struct ScrollingStitcherTests {
         let image = try #require(stitcher.makeImage())
         #expect(rowValues(image) == Array(page[2..<20]))
     }
+
+    @Test func stitchesLargePageDownJumpWithSmallUniqueOverlap() throws {
+        // 40-row view, 100-row page; a PageDown-like jump of 32 rows leaves
+        // only 8 rows (20%) of overlap.
+        let page: [UInt8] = (0..<100).map { UInt8(5 + $0 * 2) }
+        func view(_ offset: Int) -> CGImage {
+            frame(width: 8, height: 40, colors: Array(page[offset..<(offset + 40)]))
+        }
+
+        let stitcher = try #require(VerticalScrollStitcher(image: view(10)))
+        #expect(stitcher.addFrame(view(42)) == true)
+        #expect(stitcher.pixelHeight == 72)
+        let image = try #require(stitcher.makeImage())
+        #expect(rowValues(image) == Array(page[10..<82]))
+    }
+
+    @Test func ignoresLargePageDownJumpWithNoUsableOverlap() throws {
+        // Jump 29 rows on a 30-row view: only 1 row overlaps, which is beyond
+        // the 90% maximum shift. The frame must be ignored without corrupting
+        // the stitched image.
+        let page: [UInt8] = (0..<64).map { UInt8(5 + $0 * 2) }
+        func view(_ offset: Int) -> CGImage {
+            frame(width: 8, height: 30, colors: Array(page[offset..<(offset + 30)]))
+        }
+
+        let stitcher = try #require(VerticalScrollStitcher(image: view(0)))
+        #expect(stitcher.addFrame(view(29)) == false)
+        #expect(stitcher.pixelHeight == 30)
+        let image = try #require(stitcher.makeImage())
+        #expect(rowValues(image) == Array(page[0..<30]))
+    }
+
+    @Test func ignoresPeriodicContentWithMultipleEqualAlignments() throws {
+        let pattern: [UInt8] = [20, 120, 220]
+        let initial = (0..<30).map { pattern[$0 % pattern.count] }
+        let shifted = (4..<34).map { pattern[$0 % pattern.count] }
+        let stitcher = try #require(
+            VerticalScrollStitcher(image: frame(width: 8, height: 30, colors: initial))
+        )
+
+        #expect(stitcher.addFrame(frame(width: 8, height: 30, colors: shifted)) == false)
+        #expect(stitcher.pixelHeight == 30)
+        let image = try #require(stitcher.makeImage())
+        #expect(rowValues(image) == initial)
+    }
+
+    @Test func ignoresIdenticalRowContentWithoutCorruption() throws {
+        // Rows with no distinctive content cannot be aligned reliably; a frame
+        // with new bottom rows must not be appended at a guessed offset.
+        let uniform = [UInt8](repeating: 100, count: 20)
+        var withNewRows = uniform
+        withNewRows[18] = 120
+        withNewRows[19] = 140
+        let stitcher = try #require(
+            VerticalScrollStitcher(image: frame(width: 8, height: 20, colors: uniform))
+        )
+
+        #expect(stitcher.addFrame(frame(width: 8, height: 20, colors: withNewRows)) == false)
+        #expect(stitcher.pixelHeight == 20)
+        let image = try #require(stitcher.makeImage())
+        #expect(rowValues(image) == uniform)
+    }
 }

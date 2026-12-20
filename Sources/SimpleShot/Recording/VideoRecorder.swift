@@ -43,6 +43,7 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private var sessionStarted = false
     private var isStopping = false
     private var didFinish = false
+    private var didComplete = false
 
     init(
         folder: String,
@@ -235,21 +236,27 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         }
 
         input?.markAsFinished()
-        writer.finishWriting { [weak self] in
-            guard let self else { return }
+        // Retain the recorder until AVAssetWriter calls back, otherwise the
+        // completion could be dropped if the coordinator releases its reference
+        // immediately after stop().
+        writer.finishWriting { [self] in
             if writer.status == .completed {
-                self.complete(.success(self.outputURL))
+                complete(.success(outputURL))
             } else {
-                try? FileManager.default.removeItem(at: self.outputURL)
-                self.complete(.failure(writer.error ?? RecorderError.writeFailed))
+                try? FileManager.default.removeItem(at: outputURL)
+                complete(.failure(writer.error ?? RecorderError.writeFailed))
             }
         }
     }
 
     private func complete(_ result: Result<URL, Error>) {
-        let handler = onFinish
-        DispatchQueue.main.async {
-            handler(result)
+        queue.async { [self] in
+            guard !didComplete else { return }
+            didComplete = true
+            let handler = onFinish
+            DispatchQueue.main.async {
+                handler(result)
+            }
         }
     }
 

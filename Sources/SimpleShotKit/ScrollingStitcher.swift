@@ -67,10 +67,40 @@ public final class VerticalScrollStitcher {
         // A match over a flat patch of pixels is not evidence of a scroll:
         // unrelated/localized changes can otherwise line up two blank bands.
         let minimumVariation = 0.5
-        var bestDown = (shift: 0, score: Double.infinity)
-        var bestUp = (shift: 0, score: Double.infinity)
+        // Do not trust a match based on a tiny overlap (a large PageDown-style
+        // jump can leave only a few rows in common).
+        let minimumOverlap = max(4, Int(Double(height) * 0.1))
+        var hasBest = false
+        var bestShift = 0
+        var bestIsDown = false
+        var bestScore = Double.infinity
+        // Track the runner-up so periodic/repeated content with several equally
+        // good alignments is ignored instead of picking the smallest shift.
+        var secondScore = Double.infinity
+
+        func consider(shift: Int, isDown: Bool, score: Double, variation: Double) {
+            guard score.isFinite else { return }
+            // An exact pixel shift has near-zero error; a low-contrast gradient
+            // can otherwise produce a small absolute error at the wrong shift.
+            guard score <= max(1.0, variation * 0.35) else { return }
+            if !hasBest || score < bestScore {
+                if hasBest, shift != bestShift || isDown != bestIsDown {
+                    secondScore = bestScore
+                }
+                hasBest = true
+                bestShift = shift
+                bestIsDown = isDown
+                bestScore = score
+            } else if shift != bestShift || isDown != bestIsDown {
+                if score < secondScore {
+                    secondScore = score
+                }
+            }
+        }
+
         for shift in 1...maxShift {
             let overlap = height - shift
+            guard overlap >= minimumOverlap else { continue }
             let down = Self.overlapMatch(
                 previous: previousGray,
                 current: currentGray,
@@ -79,8 +109,13 @@ public final class VerticalScrollStitcher {
                 overlap: overlap,
                 columns: sampleColumns
             )
-            if down.variation >= minimumVariation, down.score < bestDown.score {
-                bestDown = (shift, down.score)
+            if down.variation >= minimumVariation {
+                consider(
+                    shift: shift,
+                    isDown: true,
+                    score: down.score,
+                    variation: down.variation
+                )
             }
             let up = Self.overlapMatch(
                 previous: previousGray,
@@ -90,18 +125,29 @@ public final class VerticalScrollStitcher {
                 overlap: overlap,
                 columns: sampleColumns
             )
-            if up.variation >= minimumVariation, up.score < bestUp.score {
-                bestUp = (shift, up.score)
+            if up.variation >= minimumVariation {
+                consider(
+                    shift: shift,
+                    isDown: false,
+                    score: up.score,
+                    variation: up.variation
+                )
             }
         }
 
-        let chosenDown = bestDown.score <= bestUp.score
-        let shift = chosenDown ? bestDown.shift : bestUp.shift
-        let score = chosenDown ? bestDown.score : bestUp.score
+        guard hasBest else { return false }
+        let shift = bestShift
+        let chosenDown = bestIsDown
+        let score = bestScore
         // The scrolled overlap must be a substantially better match than the
         // unchanged frame, not just an accidental low error on a small overlap.
         let threshold = min(10.0, identity.score * 0.5)
         guard shift > 0, score < threshold else { return false }
+        // Require a clear winner over any other shift/direction. Repeated rows
+        // and periodic layouts otherwise produce several zero-error matches; in
+        // that case leaving the image alone is safer than corrupting it.
+        let uniquenessMargin = max(1.5, score * 0.5)
+        guard secondScore > score + uniquenessMargin else { return false }
         previousGray = currentGray
 
         let bytesPerRow = pixelWidth * 4

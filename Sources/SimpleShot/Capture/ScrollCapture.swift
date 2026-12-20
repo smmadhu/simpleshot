@@ -43,17 +43,40 @@ final class ScrollingCaptureSession {
         }
     }
 
-    func finish() -> CGImage? {
+    var hasCapturedFrame: Bool { stitcher != nil }
+
+    private func stopCapturing() {
         running = false
         task?.cancel()
         task = nil
+    }
+
+    /// Synchronous finish used by legacy callers. Returns nil if no frame has
+    /// been captured yet (for example Finish pressed during the initial delay).
+    func finish() -> CGImage? {
+        stopCapturing()
+        return stitcher?.makeImage()
+    }
+
+    /// Readiness-safe finish: stops further polling and, when no frame has been
+    /// captured yet, captures the selected region once so an immediate Finish
+    /// still copies an image instead of failing. Callers should await this
+    /// from a Task; `finish()` remains for compatibility.
+    func finishAsync() async -> CGImage? {
+        stopCapturing()
+        if stitcher == nil,
+           let frame = try? await CaptureService.captureRegion(
+               screen: screen,
+               rect: rect,
+               includeCursor: false
+           ) {
+            stitcher = VerticalScrollStitcher(image: frame)
+        }
         return stitcher?.makeImage()
     }
 
     func cancel() {
-        running = false
-        task?.cancel()
-        task = nil
+        stopCapturing()
         stitcher = nil
     }
 }
