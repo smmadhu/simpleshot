@@ -162,15 +162,6 @@ While selecting and annotating:
 - It needs only Screen Recording permission. It does not use Accessibility or
   automation permissions.
 
-## Limitations
-
-- Captures one display at a time: the one under the pointer.
-- Video and GIF recordings have no sound.
-- GIFs are limited to 45 seconds, 10 or 15 fps, and 960 pixels on the longest
-  side.
-- Scrolling screenshots work vertically only, and copy to the clipboard
-  without an annotation step.
-
 ## Development
 
 | Command | What it does |
