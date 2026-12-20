@@ -4,7 +4,13 @@ A deliberately small macOS screenshot and screen-recording tool. No account, no
 upgrade banner, no floating widget — just a shortcut, a command palette, a
 selection, and your image on the clipboard.
 
-![SimpleShot overlay](docs/overlay.jpg)
+![SimpleShot demo](docs/demo.gif)
+
+*Select, annotate, and copy — shown on the built-in synthetic demo desktop (`--demo-overlay`).*
+
+| Command palette | OCR mode | Selection & annotations |
+| --- | --- | --- |
+| ![Command palette](docs/command-palette.png) | ![OCR mode](docs/ocr-mode.jpg) | ![SimpleShot overlay](docs/overlay.jpg) |
 
 ## Features
 
