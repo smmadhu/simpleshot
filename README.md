@@ -30,15 +30,29 @@ One shortcut, no account, no upgrade prompts, and nothing ever leaves your Mac.
 
 ## Install
 
-### Download
+Requires macOS 14 Sonoma or later.
 
-A ready-to-use app will be available from the
-[Releases](https://github.com/smmadhu/simpleshot/releases) page. Download it,
-move **SimpleShot** to your Applications folder, and open it.
+### Homebrew
 
-If macOS says the app can't be opened because it can't be verified, open
-**System Settings → Privacy & Security**, scroll down, and click **Open
-Anyway** next to SimpleShot.
+```sh
+brew tap smmadhu/tap
+brew trust --tap smmadhu/tap
+brew install --cask smmadhu/tap/simpleshot
+```
+
+`brew trust` is needed once, because Homebrew only loads casks from other people's taps after
+you trust them.
+
+- Update: `brew upgrade --cask simpleshot`
+- Uninstall: `brew uninstall --cask simpleshot` (add `--zap` to also delete its settings)
+
+### Download the DMG
+
+1. Download the latest `SimpleShot-<version>.dmg` from
+   [Releases](https://github.com/smmadhu/simpleshot/releases/latest).
+2. Open the DMG and drag **SimpleShot** into **Applications**.
+
+To update, download the new DMG and replace the app in Applications.
 
 ### Allow Screen Recording
 
