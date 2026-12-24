@@ -45,7 +45,7 @@ enum SketchFont: String, CaseIterable, Identifiable {
 
 extension SketchRoughness {
     static func named(_ name: String) -> SketchRoughness {
-        SketchRoughness(rawValue: name) ?? .medium
+        SketchRoughness(rawValue: name) ?? .light
     }
 }
 

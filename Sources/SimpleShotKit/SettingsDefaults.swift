@@ -11,8 +11,8 @@ public enum SettingsDefaults {
     public static let ocrKeepLineBreaks = true
     public static let sketchEnabled = true
     public static let sketchFontName = "Virgil"
-    /// Stored raw value of `SketchRoughness.medium` (its UI title is "Medium").
-    public static let sketchRoughness = "medium"
+    /// Stored raw value of `SketchRoughness.light` (its UI title is "Light").
+    public static let sketchRoughness = "light"
 
     /// Resolves the save folder, migrating a custom legacy `videoFolder` while
     /// ignoring the old default Movies folder.

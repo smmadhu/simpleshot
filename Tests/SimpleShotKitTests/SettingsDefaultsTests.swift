@@ -13,7 +13,7 @@ struct SettingsDefaultsTests {
         #expect(SettingsDefaults.ocrKeepLineBreaks == true)
         #expect(SettingsDefaults.sketchEnabled == true)
         #expect(SettingsDefaults.sketchFontName == "Virgil")
-        #expect(SettingsDefaults.sketchRoughness == "medium")
+        #expect(SettingsDefaults.sketchRoughness == "light")
     }
 
     @Test func saveFolderResolutionAndLegacyMigration() {
