@@ -4,11 +4,11 @@ import Foundation
 
 // Generates a handwritten-font comparison sheet for annotation labels.
 // Fonts live in Resources/Fonts and are loaded per-process; nothing is installed.
-// Usage: swift scripts/handwriting_samples.swift docs/handwriting-samples.png
+// Usage: swift tools/handwriting_samples.swift [out.png]   (default: local/handwriting-samples.png)
 
 let output = CommandLine.arguments.count > 1
     ? CommandLine.arguments[1]
-    : "docs/handwriting-samples.png"
+    : "local/handwriting-samples.png"
 
 let scriptDirectory = URL(fileURLWithPath: CommandLine.arguments[0])
     .deletingLastPathComponent()

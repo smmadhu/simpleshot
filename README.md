@@ -40,19 +40,6 @@ If macOS says the app can't be opened because it can't be verified, open
 **System Settings → Privacy & Security**, scroll down, and click **Open
 Anyway** next to SimpleShot.
 
-### Build from source
-
-Requires macOS 14 or later and Xcode 16 or later (Swift 6).
-
-```sh
-git clone https://github.com/smmadhu/simpleshot.git
-cd simpleshot
-./build.sh --open
-```
-
-This builds the app, installs it to `~/Applications/SimpleShot.app`, and opens
-it.
-
 ### Allow Screen Recording
 
 The first time you open SimpleShot, macOS asks for Screen Recording access.
@@ -161,22 +148,6 @@ While selecting and annotating:
 - Images go only to your clipboard or the save folder you choose.
 - It needs only Screen Recording permission. It does not use Accessibility or
   automation permissions.
-
-## Development
-
-| Command | What it does |
-| --- | --- |
-| `./build.sh` | Release build, installed to `~/Applications/SimpleShot.app` |
-| `./build.sh --debug` | Debug build |
-| `./build.sh --open` | Install, then reopen the app |
-| `swift test --scratch-path ~/Library/Developer/SimpleShot/test-build` | Run the unit tests |
-
-Build products live in `~/Library/Developer/SimpleShot`, outside the
-repository.
-
-Rebuilding a development copy changes its signature, so macOS may ask for
-Screen Recording access again. If it refuses to turn access back on, run
-`tccutil reset ScreenCapture app.simpleshot.SimpleShot` and grant it again.
 
 ## License
 
