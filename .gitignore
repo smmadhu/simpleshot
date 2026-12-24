@@ -10,3 +10,6 @@ local/
 .claude/
 docs/qa/
 docs/user-stories.md
+
+# Release disk images from tools/make-dmg.sh
+dist/

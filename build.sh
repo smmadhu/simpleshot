@@ -5,6 +5,7 @@
 # Usage: ./build.sh            release build, install
 #        ./build.sh --debug    debug build, install
 #        ./build.sh --open     install, then quit the running copy and open the new one
+#        ./build.sh --dmg      install, then package dist/SimpleShot-<version>.dmg (tools/make-dmg.sh)
 set -euo pipefail
 here=${0:A:h}
 name="SimpleShot"
@@ -51,6 +52,10 @@ cp -R "$here/Resources/Fonts" "$app/Contents/Resources/Fonts"
 xattr -cr "$app"
 codesign --force --sign "$identity" --identifier com.smmadhu.simpleshot "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app (signed: ${identity})"
+
+if [[ " $* " == *" --dmg "* ]]; then
+  "$here/tools/make-dmg.sh" "$app"
+fi
 
 if [[ " $* " == *" --open "* ]]; then
   osascript -e "quit app \"$name\"" 2>/dev/null || true
