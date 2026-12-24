@@ -240,7 +240,7 @@ final class CaptureCoordinator {
         scale: CGFloat,
         format: RecordingFormat
     ) {
-        Task { @MainActor in
+        Task { @MainActor [self] in
             guard !isPreparingRecording, !isRecording else { return }
             isPreparingRecording = true
             stopRequestedWhilePreparing = false
@@ -468,7 +468,7 @@ final class CaptureCoordinator {
     // MARK: Scrolling capture
 
     private func startScrollingCapture(rect: CGRect, screen: NSScreen) {
-        Task { @MainActor in
+        Task { @MainActor [self] in
             if scrollSession != nil {
                 cancelScrollingCapture()
             }
