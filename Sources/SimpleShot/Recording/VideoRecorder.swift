@@ -34,7 +34,7 @@ final class VideoRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private let includeCursor: Bool
     private let onFinish: (Result<URL, Error>) -> Void
 
-    private let queue = DispatchQueue(label: "app.simpleshot.SimpleShot.video-writer")
+    private let queue = DispatchQueue(label: "com.smmadhu.simpleshot.video-writer")
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?

@@ -49,7 +49,7 @@ fi
 cp "$here/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 cp -R "$here/Resources/Fonts" "$app/Contents/Resources/Fonts"
 xattr -cr "$app"
-codesign --force --sign "$identity" --identifier app.simpleshot.SimpleShot "$app" 2>&1 | grep -v "replacing existing signature" || true
+codesign --force --sign "$identity" --identifier com.smmadhu.simpleshot "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app (signed: ${identity})"
 
 if [[ " $* " == *" --open "* ]]; then

@@ -38,7 +38,7 @@ final class GifRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private let maxFrames: Int
     private let onFinish: (Result<URL, Error>) -> Void
 
-    private let queue = DispatchQueue(label: "app.simpleshot.SimpleShot.gif-writer")
+    private let queue = DispatchQueue(label: "com.smmadhu.simpleshot.gif-writer")
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private let writer: AnimatedGIFWriter
     private var stream: SCStream?
