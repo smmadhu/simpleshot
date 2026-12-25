@@ -382,8 +382,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [
+            // Version and build number come from Info.plist, so they always
+            // match the release.
             .applicationName: "SimpleShot",
-            .applicationVersion: "1.0",
             .credits: NSAttributedString(
                 string: "A tiny, quiet screenshot tool for macOS.",
                 attributes: [.font: NSFont.systemFont(ofSize: 11)]
