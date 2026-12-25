@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import Vision
 
@@ -96,22 +97,107 @@ public struct TextRecognitionResult: Equatable, Sendable {
     }
 }
 
+/// A handle for one in-flight recognition. Cancelling it stops the Vision
+/// requests instead of letting a stale read keep using the CPU.
+public final class TextRecognitionJob: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [VNRequest] = []
+    private var cancelled = false
+
+    public init() {}
+
+    public var isCancelled: Bool {
+        lock.withLock { cancelled }
+    }
+
+    public func cancel() {
+        let pending: [VNRequest] = lock.withLock {
+            cancelled = true
+            return requests
+        }
+        pending.forEach { $0.cancel() }
+    }
+
+    /// Returns false when the job was cancelled before the requests started.
+    fileprivate func register(_ newRequests: [VNRequest]) -> Bool {
+        lock.withLock {
+            guard !cancelled else { return false }
+            requests = newRequests
+            return true
+        }
+    }
+}
+
 /// On-device OCR and barcode recognition for the palette's OCR action.
 public enum TextRecognizer {
+    /// Images whose longer side is above this are scaled down before reading.
+    static let maxLongSide: CGFloat = 3000
+    /// Images whose shorter side is below this are scaled up before reading.
+    static let minShortSide: CGFloat = 64
+    static let maxUpscale: CGFloat = 4
+
+    /// Fixed recognition languages from the user's preferred languages, plus
+    /// English. Detecting the language on every read is slow and unreliable
+    /// on short snippets.
+    static let recognitionLanguages: [String] = {
+        let probe = VNRecognizeTextRequest()
+        probe.recognitionLevel = .accurate
+        let supported = (try? probe.supportedRecognitionLanguages()) ?? []
+        var languages: [String] = []
+        func add(_ language: String) {
+            if !languages.contains(language) { languages.append(language) }
+        }
+        for preferred in Locale.preferredLanguages {
+            if supported.contains(preferred) {
+                add(preferred)
+                continue
+            }
+            let code = preferred.split(separator: "-").first.map(String.init) ?? preferred
+            if let match = supported.first(where: {
+                $0 == code || $0.hasPrefix(code + "-")
+            }) {
+                add(match)
+            }
+        }
+        if !languages.contains(where: { $0.hasPrefix("en") }) {
+            add("en-US")
+        }
+        return languages
+    }()
+
+    /// Reads text and codes, returning an empty result if Vision fails.
     public static func recognize(in image: CGImage) -> TextRecognitionResult {
+        (try? recognize(in: image, job: nil)) ?? TextRecognitionResult(textLines: [])
+    }
+
+    /// Reads text and codes. Throws `CancellationError` when `job` is
+    /// cancelled, or the Vision error when recognition fails.
+    public static func recognize(
+        in image: CGImage,
+        job: TextRecognitionJob?
+    ) throws -> TextRecognitionResult {
+        let image = preparedForRecognition(image)
+
         let textRequest = VNRecognizeTextRequest()
         textRequest.recognitionLevel = .accurate
         textRequest.usesLanguageCorrection = true
-        textRequest.automaticallyDetectsLanguage = true
+        textRequest.automaticallyDetectsLanguage = false
+        textRequest.recognitionLanguages = recognitionLanguages
 
         let barcodeRequest = VNDetectBarcodesRequest()
+
+        if let job, !job.register([textRequest, barcodeRequest]) {
+            throw CancellationError()
+        }
 
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([textRequest, barcodeRequest])
         } catch {
-            return TextRecognitionResult(textLines: [], codes: [])
+            if job?.isCancelled == true { throw CancellationError() }
+            throw error
         }
+        if job?.isCancelled == true { throw CancellationError() }
 
         let textObservations = (textRequest.results ?? []).sorted { lhs, rhs in
             let lhsMidY = lhs.boundingBox.midY
@@ -145,5 +231,82 @@ public enum TextRecognizer {
     /// Convenience wrapper returning newline-separated text and code payloads.
     public static func recognizeText(in image: CGImage) -> String {
         recognize(in: image).formattedText(keepLineBreaks: true)
+    }
+
+    /// Loads the Vision text models in the background so the first real read
+    /// is not slowed down by model loading. Safe to call repeatedly.
+    public static func warmUp() {
+        DispatchQueue.global(qos: .utility).async {
+            _ = warmedUp
+        }
+    }
+
+    private static let warmedUp: Bool = {
+        guard let image = makeWarmUpImage() else { return false }
+        _ = recognize(in: image)
+        return true
+    }()
+
+    /// The scale applied before recognition: down for huge images, up for
+    /// tiny ones, 1 otherwise.
+    static func recognitionScale(width: Int, height: Int) -> CGFloat {
+        let longSide = CGFloat(max(width, height))
+        let shortSide = CGFloat(min(width, height))
+        guard longSide > 0, shortSide > 0 else { return 1 }
+        if longSide > maxLongSide {
+            return maxLongSide / longSide
+        }
+        if shortSide < minShortSide {
+            // Never let upscaling push the long side past the cap.
+            return min(maxUpscale, minShortSide / shortSide, maxLongSide / longSide)
+        }
+        return 1
+    }
+
+    static func preparedForRecognition(_ image: CGImage) -> CGImage {
+        let scale = recognitionScale(width: image.width, height: image.height)
+        guard abs(scale - 1) > 0.01 else { return image }
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
+    }
+
+    private static func makeWarmUpImage() -> CGImage? {
+        let width = 240
+        let height = 64
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 32, nil)
+        let attributes = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorAttributeName: CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ] as CFDictionary
+        guard let text = CFAttributedStringCreate(nil, "Warm up" as CFString, attributes) else {
+            return nil
+        }
+        let line = CTLineCreateWithAttributedString(text)
+        context.textPosition = CGPoint(x: 12, y: 20)
+        CTLineDraw(line, context)
+        return context.makeImage()
     }
 }

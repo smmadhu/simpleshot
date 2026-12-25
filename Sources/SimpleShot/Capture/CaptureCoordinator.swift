@@ -133,6 +133,10 @@ final class CaptureCoordinator {
     // MARK: Capture
 
     private func beginCapture(_ mode: OverlayMode) {
+        if mode == .ocr {
+            // Load the text models while the user is still choosing an area.
+            TextRecognizer.warmUp()
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             if self.scrollSession != nil {

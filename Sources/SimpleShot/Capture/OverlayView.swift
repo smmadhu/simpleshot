@@ -25,6 +25,7 @@ struct HoverWindowInfo: Identifiable {
 enum OCRStatus {
     case reading
     case noText
+    case failed
 }
 
 @MainActor
@@ -35,6 +36,14 @@ final class OCRStatusModel: ObservableObject {
 
 private struct OCRStatusView: View {
     @ObservedObject var model: OCRStatusModel
+
+    private var message: String {
+        switch model.status {
+        case .reading: return "Reading text…"
+        case .noText: return "No text found · drag a new area"
+        case .failed: return "Couldn’t read text · drag to try again"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 7) {
@@ -49,7 +58,7 @@ private struct OCRStatusView: View {
                     .foregroundStyle(.orange)
             }
 
-            Text(model.status == .reading ? "Reading text…" : "No text found · drag a new area")
+            Text(message)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
 
@@ -168,6 +177,7 @@ final class OverlayView: NSView {
             // Any selection change makes an in-flight OCR read stale, and the
             // status pill should stay near the selection while dragging/nudging.
             ocrGeneration += 1
+            cancelOCRRead()
             positionOCRStatus()
         }
     }
@@ -191,6 +201,8 @@ final class OverlayView: NSView {
     private var textEditOriginalIndex: Int?
     private var isEditingText = false
     private var ocrGeneration = 0
+    private var ocrJob: TextRecognitionJob?
+    private var ocrPendingRead: DispatchWorkItem?
     private var ocrStatusModel: OCRStatusModel?
     private var ocrHudHost: NSHostingView<OCRStatusView>?
 
@@ -673,6 +685,7 @@ final class OverlayView: NSView {
 
     private func removeOCRStatus() {
         ocrGeneration += 1
+        cancelOCRRead()
         ocrHudHost?.removeFromSuperview()
         ocrHudHost = nil
         ocrStatusModel = nil
@@ -2006,7 +2019,29 @@ final class OverlayView: NSView {
         }
     }
 
+    /// Stops any running or scheduled OCR read.
+    private func cancelOCRRead() {
+        ocrPendingRead?.cancel()
+        ocrPendingRead = nil
+        ocrJob?.cancel()
+        ocrJob = nil
+    }
+
+    private func copyRecognizedText(after delay: TimeInterval) {
+        cancelOCRRead()
+        guard selection != nil else { return }
+        showOCRStatus()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.ocrPendingRead = nil
+            self.copyRecognizedText()
+        }
+        ocrPendingRead = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func copyRecognizedText() {
+        cancelOCRRead()
         guard let selection, selection.width > 1, selection.height > 1 else {
             NSSound.beep()
             return
@@ -2032,20 +2067,33 @@ final class OverlayView: NSView {
         showOCRStatus()
         ocrGeneration += 1
         let generation = ocrGeneration
+        let job = TextRecognitionJob()
+        ocrJob = job
         Task { @MainActor [weak self] in
-            let recognized = await Task.detached(priority: .userInitiated) {
-                TextRecognizer.recognize(in: crop)
+            let outcome: Result<TextRecognitionResult, Error> = await Task.detached(
+                priority: .userInitiated
+            ) {
+                Result { try TextRecognizer.recognize(in: crop, job: job) }
             }.value
             guard let self, !self.hasFinished, self.ocrGeneration == generation else {
                 return
             }
-            guard !recognized.isEmpty else {
-                self.ocrStatusModel?.status = .noText
+            self.ocrJob = nil
+            switch outcome {
+            case .failure(let error):
+                if error is CancellationError { return }
+                self.ocrStatusModel?.status = .failed
                 self.refreshOCRStatusLayout()
                 NSSound.beep()
-                return
+            case .success(let recognized):
+                guard !recognized.isEmpty else {
+                    self.ocrStatusModel?.status = .noText
+                    self.refreshOCRStatusLayout()
+                    NSSound.beep()
+                    return
+                }
+                self.finish(.copiedText(recognized))
             }
-            self.finish(.copiedText(recognized))
         }
     }
 
@@ -2113,6 +2161,7 @@ final class OverlayView: NSView {
     private func finish(_ result: OverlayResult) {
         guard !hasFinished else { return }
         hasFinished = true
+        cancelOCRRead()
         let summary: String
         switch result {
         case .screenshot(let image):
@@ -2305,7 +2354,8 @@ final class OverlayView: NSView {
         selection = rect
         updateSizeModel()
         if mode == .ocr {
-            copyRecognizedText()
+            // Wait until the arrow keys pause so one read runs, not one per press.
+            copyRecognizedText(after: 0.25)
         } else {
             positionToolbar()
         }

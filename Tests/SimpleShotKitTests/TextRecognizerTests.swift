@@ -295,6 +295,38 @@ struct TextRecognizerTests {
         #expect(result.codes.contains("INV-2026-0042"))
     }
 
+    @Test func recognitionScaleLimitsHugeAndTinyImages() {
+        #expect(TextRecognizer.recognitionScale(width: 1200, height: 800) == 1)
+        #expect(TextRecognizer.recognitionScale(width: 6000, height: 3000) == 0.5)
+        #expect(TextRecognizer.recognitionScale(width: 400, height: 32) == 2)
+        #expect(TextRecognizer.recognitionScale(width: 60, height: 8) == 4)
+        // Upscaling never pushes the long side past the cap.
+        #expect(TextRecognizer.recognitionScale(width: 2900, height: 20) * 2900 <= 3000)
+        #expect(TextRecognizer.recognitionScale(width: 0, height: 10) == 1)
+    }
+
+    @Test func preparedImageHonorsScale() throws {
+        let image = try makeCodeImage(filterName: "CIQRCodeGenerator", message: "x")
+        let small = try #require(image.cropping(to: CGRect(x: 0, y: 0, width: 100, height: 20)))
+        let prepared = TextRecognizer.preparedForRecognition(small)
+        #expect(prepared.width == 320)
+        #expect(prepared.height == 64)
+    }
+
+    @Test func recognitionLanguagesAreFixed() {
+        #expect(!TextRecognizer.recognitionLanguages.isEmpty)
+        #expect(TextRecognizer.recognitionLanguages.contains { $0.hasPrefix("en") })
+    }
+
+    @Test func cancelledJobThrowsCancellation() throws {
+        let image = try makeCodeImage(filterName: "CIQRCodeGenerator", message: "cancel")
+        let job = TextRecognitionJob()
+        job.cancel()
+        #expect(throws: CancellationError.self) {
+            try TextRecognizer.recognize(in: image, job: job)
+        }
+    }
+
     private func makeCodeImage(filterName: String, message: String) throws -> CGImage {
         let filter = try #require(CIFilter(name: filterName))
         filter.setValue(message.data(using: .utf8), forKey: "inputMessage")
